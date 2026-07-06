@@ -1,0 +1,113 @@
+import SwiftUI
+import CadenceKit
+
+struct PanelView: View {
+    @EnvironmentObject private var store: CycleStore
+
+    var body: some View {
+        GlassEffectContainer(spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                HeaderView()
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(store.config.weeks.enumerated()), id: \.element.id) { index, week in
+                        WeekRowView(index: index,
+                                    week: week,
+                                    isCurrent: index == store.currentWeekIndex)
+                    }
+                }
+
+                HStack {
+                    Button {
+                        store.removeLastWeek()
+                    } label: {
+                        Image(systemName: "minus")
+                    }
+                    .disabled(!store.canRemoveWeek)
+                    .help("Remove last week")
+
+                    Spacer()
+                    Text("\(store.config.weeks.count) weeks")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+
+                    Button {
+                        store.addWeek()
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .disabled(!store.canAddWeek)
+                    .help("Add week")
+                }
+                .buttonStyle(.glass)
+
+                Divider()
+
+                SetupControls()
+
+                Divider()
+
+                FooterView()
+            }
+            .padding(16)
+        }
+        .frame(width: 300)
+        .onAppear { store.refresh() }
+    }
+}
+
+struct HeaderView: View {
+    @EnvironmentObject private var store: CycleStore
+
+    var body: some View {
+        Group {
+            if let name = store.currentWeekName {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(name)
+                        .font(.title3.weight(.semibold))
+                    Spacer()
+                    Text(store.positionText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Ready")
+                        .font(.title3.weight(.semibold))
+                    Text("Pick the current week and rollover day, then press Start.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 12))
+    }
+}
+
+struct FooterView: View {
+    @State private var launchAtLogin = LoginItem.isEnabled
+
+    var body: some View {
+        HStack {
+            Toggle("Launch at login", isOn: $launchAtLogin)
+                .toggleStyle(.checkbox)
+                .font(.caption)
+                .onChange(of: launchAtLogin) { _, wanted in
+                    LoginItem.set(wanted)
+                    launchAtLogin = LoginItem.isEnabled  // reverts if registration failed
+                }
+            Spacer()
+            Button("Quit") {
+                NSApplication.shared.terminate(nil)
+            }
+            .buttonStyle(.plain)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+}
