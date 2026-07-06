@@ -109,5 +109,6 @@ struct FooterView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+        .onAppear { launchAtLogin = LoginItem.isEnabled }
     }
 }

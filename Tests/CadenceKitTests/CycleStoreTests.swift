@@ -110,4 +110,21 @@ struct CycleStoreTests {
         let late = CycleStore(defaults: defaults, calendar: cal, now: date(2026, 8, 17))
         #expect(late.menuBarTitle == "Ready")
     }
+
+    @Test func invalidButDecodableConfigFallsBackToDefault() {
+        let defaults = freshDefaults()
+        let invalid = CycleConfig(weeks: [], rolloverWeekday: 0)
+        defaults.set(try! JSONEncoder().encode(invalid), forKey: "cycleConfig.v1")
+        let s = store(defaults: defaults)
+        #expect(s.config == .default)
+    }
+
+    @Test func corruptDataIsRewrittenOnInit() {
+        let defaults = freshDefaults()
+        defaults.set(Data("junk".utf8), forKey: "cycleConfig.v1")
+        _ = store(defaults: defaults)
+        let data = defaults.data(forKey: "cycleConfig.v1")
+        let decoded = data.flatMap { try? JSONDecoder().decode(CycleConfig.self, from: $0) }
+        #expect(decoded == .default)
+    }
 }

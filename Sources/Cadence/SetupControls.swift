@@ -23,7 +23,7 @@ struct SetupControls: View {
             }
             .font(.caption)
 
-            Button(store.isInitialised ? "Apply" : "Start cycle") {
+            Button(store.currentWeekIndex != nil ? "Apply" : "Start cycle") {
                 store.startCycle(currentWeekNumber: weekNumber, rolloverWeekday: weekday)
             }
             .buttonStyle(.glassProminent)
@@ -37,6 +37,14 @@ struct SetupControls: View {
         }
         .onChange(of: store.config.weeks.count) { _, count in
             weekNumber = min(weekNumber, count)
+        }
+        .onChange(of: store.currentWeekIndex) { _, index in
+            if let index {
+                weekNumber = index + 1
+            }
+        }
+        .onChange(of: store.config.rolloverWeekday) { _, day in
+            weekday = day
         }
     }
 }

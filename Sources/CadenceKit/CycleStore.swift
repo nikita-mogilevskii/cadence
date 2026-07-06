@@ -23,7 +23,9 @@ public final class CycleStore: ObservableObject {
         self.calendar = calendar
         self.now = now
         if let data = defaults.data(forKey: Self.storageKey),
-           let decoded = try? JSONDecoder().decode(CycleConfig.self, from: data) {
+           let decoded = try? JSONDecoder().decode(CycleConfig.self, from: data),
+           (CycleConfig.minWeeks...CycleConfig.maxWeeks).contains(decoded.weeks.count),
+           (1...7).contains(decoded.rolloverWeekday) {
             self.config = decoded
         } else {
             self.config = .default
@@ -34,6 +36,9 @@ public final class CycleStore: ObservableObject {
         backstopTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }
+        // didSet does not fire for assignments inside init — persist explicitly so
+        // a corrupt or invalid stored blob is overwritten (self-heals on launch).
+        persist()
     }
 
     deinit {
