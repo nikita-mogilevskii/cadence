@@ -7,6 +7,8 @@ struct WeekRowView: View {
     let week: Week
     let isCurrent: Bool
 
+    @State private var isEditing = false
+    @State private var isHovering = false
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -17,13 +19,34 @@ struct WeekRowView: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 16, alignment: .trailing)
 
-            TextField("Week name", text: $draft)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                .onSubmit { commit() }
-                .onChange(of: focused) { _, isFocused in
-                    if !isFocused { commit() }
+            if isEditing {
+                TextField("Week name", text: $draft)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onSubmit { save() }
+                    .onExitCommand { isEditing = false }
+                    .onAppear { focused = true }
+
+                Button("Save") { save() }
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.small)
+            } else {
+                Text(week.name)
+
+                Spacer(minLength: 0)
+
+                if isHovering {
+                    Button {
+                        draft = week.name
+                        isEditing = true
+                    } label: {
+                        Image(systemName: "pencil")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Rename week")
                 }
+            }
 
             if isCurrent {
                 Circle()
@@ -42,12 +65,11 @@ struct WeekRowView: View {
                     .fill(.tint.opacity(0.12))
             }
         }
-        .onAppear { draft = week.name }
-        .onChange(of: week.name) { _, newName in draft = newName }
+        .onHover { hovering in isHovering = hovering }
     }
 
-    private func commit() {
+    private func save() {
         store.renameWeek(id: week.id, to: draft)
-        draft = week.name // snap back if rename was rejected (e.g. empty)
+        isEditing = false
     }
 }

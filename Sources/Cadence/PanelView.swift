@@ -6,7 +6,7 @@ struct PanelView: View {
 
     var body: some View {
         GlassEffectContainer(spacing: 12) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 HeaderView()
 
                 Divider()
@@ -25,6 +25,7 @@ struct PanelView: View {
                     } label: {
                         Image(systemName: "minus")
                     }
+                    .frame(width: 28)
                     .disabled(!store.canRemoveWeek)
                     .help("Remove last week")
 
@@ -39,6 +40,7 @@ struct PanelView: View {
                     } label: {
                         Image(systemName: "plus")
                     }
+                    .frame(width: 28)
                     .disabled(!store.canAddWeek)
                     .help("Add week")
                 }
@@ -52,7 +54,7 @@ struct PanelView: View {
 
                 FooterView()
             }
-            .padding(16)
+            .padding(12)
         }
         .frame(width: 300)
         .onAppear { store.refresh() }
@@ -83,7 +85,8 @@ struct HeaderView: View {
                 }
             }
         }
-        .padding(12)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassEffect(.regular, in: .rect(cornerRadius: 12))
     }
@@ -109,6 +112,7 @@ struct FooterView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity)
         .onAppear { launchAtLogin = LoginItem.isEnabled }
     }
 }

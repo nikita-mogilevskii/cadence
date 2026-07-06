@@ -9,25 +9,43 @@ struct SetupControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Current week", selection: $weekNumber) {
-                ForEach(1...store.config.weeks.count, id: \.self) { number in
-                    Text(store.config.weeks[number - 1].name).tag(number)
+            Grid(alignment: .leading) {
+                GridRow {
+                    Text("Current week")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker("Current week", selection: $weekNumber) {
+                        ForEach(1...store.config.weeks.count, id: \.self) { number in
+                            Text(store.config.weeks[number - 1].name).tag(number)
+                        }
+                    }
+                    .labelsHidden()
+                    .font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                GridRow {
+                    Text("Rolls on")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker("Rolls on", selection: $weekday) {
+                        ForEach(1...7, id: \.self) { day in
+                            Text(Calendar.current.weekdaySymbols[day - 1]).tag(day)
+                        }
+                    }
+                    .labelsHidden()
+                    .font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .font(.caption)
 
-            Picker("Rolls on", selection: $weekday) {
-                ForEach(1...7, id: \.self) { day in
-                    Text(Calendar.current.weekdaySymbols[day - 1]).tag(day)
+            if store.currentWeekIndex == nil {
+                Button("Start cycle") {
+                    store.startCycle(currentWeekNumber: weekNumber, rolloverWeekday: weekday)
                 }
+                .buttonStyle(.glassProminent)
+                .frame(maxWidth: .infinity)
             }
-            .font(.caption)
-
-            Button(store.currentWeekIndex != nil ? "Apply" : "Start cycle") {
-                store.startCycle(currentWeekNumber: weekNumber, rolloverWeekday: weekday)
-            }
-            .buttonStyle(.glassProminent)
-            .frame(maxWidth: .infinity)
         }
         .onAppear {
             weekday = store.config.rolloverWeekday
@@ -45,6 +63,16 @@ struct SetupControls: View {
         }
         .onChange(of: store.config.rolloverWeekday) { _, day in
             weekday = day
+        }
+        .onChange(of: weekNumber) { _, newNumber in
+            guard store.currentWeekIndex != nil,
+                  newNumber != store.currentWeekIndex.map({ $0 + 1 }) else { return }
+            store.startCycle(currentWeekNumber: newNumber, rolloverWeekday: weekday)
+        }
+        .onChange(of: weekday) { _, newDay in
+            guard store.currentWeekIndex != nil,
+                  newDay != store.config.rolloverWeekday else { return }
+            store.startCycle(currentWeekNumber: weekNumber, rolloverWeekday: newDay)
         }
     }
 }
