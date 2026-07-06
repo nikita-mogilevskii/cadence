@@ -27,7 +27,7 @@ public struct CycleConfig: Codable, Equatable {
         self.cycleStart = cycleStart
     }
 
-    public static var `default`: CycleConfig {
+    public static let `default`: CycleConfig = {
         CycleConfig(weeks: (1...minWeeks).map { Week(name: "Week \($0)") })
-    }
+    }()
 }
