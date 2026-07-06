@@ -170,6 +170,6 @@ week reordering, macOS < 26 fallback, Dock icon, onboarding tour.
 | Init | Current week + weekday | works joining mid-cycle |
 | OS | macOS 26 only | real Liquid Glass, no fake blur |
 | Bar | Text only | cleanest glance |
-| Name/home | Cadence, `~/tradify/cadence`, local git only | write-scope guard; relocatable later |
+| Name/home | Cadence, personal repo | own project, standalone |
 | Login item | Included | app useless if not running |
 | Build | SwiftPM + bundle script | no Xcode.app installed |
