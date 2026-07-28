@@ -93,24 +93,57 @@ struct HeaderView: View {
 }
 
 struct FooterView: View {
+    @EnvironmentObject private var widget: DesktopWidgetController
+    @Environment(\.openWindow) private var openWindow
     @State private var launchAtLogin = LoginItem.isEnabled
 
     var body: some View {
-        HStack {
-            Toggle("Launch at login", isOn: $launchAtLogin)
-                .toggleStyle(.checkbox)
-                .font(.caption)
-                .onChange(of: launchAtLogin) { _, wanted in
-                    LoginItem.set(wanted)
-                    launchAtLogin = LoginItem.isEnabled  // reverts if registration failed
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Show desktop widget", isOn: Binding(
+                get: { widget.isVisible },
+                set: { _ in widget.toggle() }
+            ))
+            .toggleStyle(.checkbox)
+            .font(.caption)
+
+            if widget.isVisible {
+                Picker("", selection: Binding(
+                    get: { widget.settingsStore.settings.level },
+                    set: { widget.setLevel($0) }
+                )) {
+                    ForEach(WidgetLevel.allCases, id: \.self) { level in
+                        Text(level.label).tag(level)
+                    }
                 }
-            Spacer()
-            Button("Quit") {
-                NSApplication.shared.terminate(nil)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+            }
+
+            Button("Open board...") {
+                openWindow(id: BoardWindowView.windowID)
+                // LSUIElement apps do not come forward on their own.
+                NSApp.activate()
             }
             .buttonStyle(.plain)
             .font(.caption)
-            .foregroundStyle(.secondary)
+
+            HStack {
+                Toggle("Launch at login", isOn: $launchAtLogin)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                    .onChange(of: launchAtLogin) { _, wanted in
+                        LoginItem.set(wanted)
+                        launchAtLogin = LoginItem.isEnabled  // reverts if registration failed
+                    }
+                Spacer()
+                Button("Quit") {
+                    NSApplication.shared.terminate(nil)
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity)
         .onAppear { launchAtLogin = LoginItem.isEnabled }
