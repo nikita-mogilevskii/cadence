@@ -1404,8 +1404,10 @@ public final class BoardStore: ObservableObject {
         self.file = file
         self.board = file.read()
         guard startWatching else { return }
+        // BoardWatcher fires on its own queue, so the hop to main happens here:
+        // @Published drives SwiftUI and must be touched on the main thread.
         watcher = BoardWatcher(directory: file.directory) { [weak self] in
-            self?.reload()
+            DispatchQueue.main.async { self?.reload() }
         }
         watcher?.start()
     }
@@ -1470,7 +1472,7 @@ public final class BoardStore: ObservableObject {
 
     /// Every mutation goes through the file lock, because the CLI may be writing
     /// at the same moment. A failed write leaves in-memory state untouched.
-    private func apply(_ body: @escaping (inout Board) -> Void) {
+    private func apply(_ body: (inout Board) -> Void) {
         guard let updated = try? file.mutate(body) else { return }
         board = updated
     }
