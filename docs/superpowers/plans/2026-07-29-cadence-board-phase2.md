@@ -440,7 +440,7 @@ public enum TaskPresentation {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `swift run CadenceTests`
-Expected: PASS, 11 tests in the `TaskPresentation` suite.
+Expected: PASS, 10 tests in the `TaskPresentation` suite.
 
 - [ ] **Step 5: Commit**
 
@@ -1189,7 +1189,7 @@ struct FooterView: View {
 - [ ] **Step 3: Build and run the suite**
 
 Run: `swift build && swift run CadenceTests`
-Expected: build succeeds, 135 tests in 13 suites pass.
+Expected: build succeeds, 134 tests in 13 suites pass.
 
 - [ ] **Step 4: Commit**
 
