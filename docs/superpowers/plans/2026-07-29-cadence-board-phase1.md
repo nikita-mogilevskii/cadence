@@ -1174,12 +1174,16 @@ Create `Sources/CadenceKit/Board/BoardWatcher.swift`:
 ```swift
 import Foundation
 
-/// Watches the board's containing directory and reports changes on the main
-/// queue, debounced.
+/// Watches the board's containing directory and reports changes, debounced.
 ///
 /// It watches the directory rather than board.json because an atomic write
 /// renames a new file over the old one: the old inode our descriptor points at
 /// is unlinked, so a file-level watch goes deaf after the very first write.
+///
+/// The callback arrives on this watcher's private queue, NOT the main queue.
+/// Hopping to main is the consumer's job - BoardStore does it. Keeping the hop
+/// out of here means the watcher carries no assumption about a running main
+/// run loop, which is what makes it testable in a plain executable host.
 public final class BoardWatcher {
 
     private let directory: URL
@@ -1188,7 +1192,6 @@ public final class BoardWatcher {
     private let queue = DispatchQueue(label: "com.nikita.cadence.boardwatcher")
 
     private var source: DispatchSourceFileSystemObject?
-    private var descriptor: Int32 = -1
     private var pendingWork: DispatchWorkItem?
 
     public init(directory: URL,
@@ -1204,7 +1207,7 @@ public final class BoardWatcher {
     public func start() {
         guard source == nil else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        descriptor = open(directory.path, O_EVTONLY)
+        let descriptor = open(directory.path, O_EVTONLY)
         guard descriptor >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: descriptor,
@@ -1212,7 +1215,10 @@ public final class BoardWatcher {
             queue: queue
         )
         source.setEventHandler { [weak self] in self?.scheduleCallback() }
-        source.setCancelHandler { [descriptor] in close(descriptor) }
+        // The cancel handler owns closing the descriptor: cancellation is
+        // asynchronous, so closing it anywhere else risks closing a descriptor
+        // the source is still reading.
+        source.setCancelHandler { close(descriptor) }
         self.source = source
         source.resume()
     }
@@ -1222,15 +1228,11 @@ public final class BoardWatcher {
         pendingWork = nil
         source?.cancel()
         source = nil
-        descriptor = -1
     }
 
     private func scheduleCallback() {
         pendingWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            DispatchQueue.main.async { self.onChange() }
-        }
+        let work = DispatchWorkItem { [weak self] in self?.onChange() }
         pendingWork = work
         queue.asyncAfter(deadline: .now() + debounce, execute: work)
     }
@@ -1240,9 +1242,7 @@ public final class BoardWatcher {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `swift run CadenceTests`
-Expected: PASS, 3 tests in the `BoardWatcher` suite.
-
-If `firesAfterAnAtomicWrite` hangs, the callback is being delivered to the main queue while the test blocks it — confirm the test uses `await`, not a semaphore on the main thread.
+Expected: PASS, 3 tests in the `BoardWatcher` suite. The whole run takes about a second now — these are the only tests that wait on wall-clock time.
 
 - [ ] **Step 5: Commit**
 
