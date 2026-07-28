@@ -394,12 +394,22 @@ public enum BoardEngine {
         return !ignoredBranches.contains(trimmed)
     }
 
-    private static let ticketPattern = /([A-Za-z][A-Za-z0-9]*)-([0-9]+)/
-
     /// First Jira-style key in the branch, uppercased. nil when there is none.
+    ///
+    /// Hand-scanned rather than regex: bare-slash regex literals are off in
+    /// Swift 5 language mode, and the typed-capture alternatives are noisier
+    /// than the scan itself.
     public static func ticketKey(fromBranch branch: String) -> String? {
-        guard let match = branch.firstMatch(of: ticketPattern) else { return nil }
-        return "\(match.1.uppercased())-\(match.2)"
+        let parts = branch.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        for (index, part) in parts.enumerated() {
+            // A key is a letters-only chunk followed by a digits-only chunk,
+            // which is how TRA-1234 survives splitting on the hyphen.
+            guard part.allSatisfy(\.isLetter), index + 1 < parts.count else { continue }
+            let next = parts[index + 1]
+            guard next.allSatisfy(\.isNumber) else { continue }
+            return "\(part.uppercased())-\(next)"
+        }
+        return nil
     }
 
     /// Human-ish name derived from the branch, used until an agent supplies one.
