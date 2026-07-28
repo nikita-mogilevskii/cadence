@@ -1018,20 +1018,24 @@ public struct BoardFile: Sendable {
         return descriptor
     }
 
-    private var encoder: JSONEncoder {
+    private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return encoder
-    }
+    }()
 
-    private var decoder: JSONDecoder {
+    private static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder
-    }
+    }()
 }
 ```
+
+Note that `read()` and `write(_:)` refer to these as `Self.decoder` and
+`Self.encoder`. They are static so a hook invocation does not rebuild a coder
+on every call — the post-checkout budget is small enough to care.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
