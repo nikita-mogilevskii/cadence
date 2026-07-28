@@ -64,7 +64,10 @@
 **Files:**
 - Create: `Sources/CadenceKit/Board/BoardModels.swift`
 - Create: `Tests/CadenceKitTests/BoardModelsTests.swift`
-- Modify: `Package.swift:13-42`
+
+The `CadenceCLI` target is wired up in Task 8, not here: SwiftPM fails the
+whole package if a declared target has no source directory, so the target
+declaration and its first source file must land in the same commit.
 
 **Interfaces:**
 - Consumes: nothing.
@@ -146,22 +149,7 @@ struct BoardModelsTests {
 Run: `swift run CadenceTests`
 Expected: compile failure — `cannot find 'BoardTask' in scope`.
 
-- [ ] **Step 3: Add the CadenceCLI target to Package.swift**
-
-In `Package.swift`, insert this target into the `targets:` array immediately after the `Cadence` executable target (currently lines 18-22) and before the `CadenceTests` target:
-
-```swift
-        // Target is CadenceCLI, not "cadence": APFS is case-insensitive, so
-        // Sources/cadence would collide with Sources/Cadence. build.sh installs
-        // the produced binary under the name `cadence`.
-        .executableTarget(
-            name: "CadenceCLI",
-            dependencies: ["CadenceKit"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
-```
-
-- [ ] **Step 4: Write the models**
+- [ ] **Step 3: Write the models**
 
 Create `Sources/CadenceKit/Board/BoardModels.swift`:
 
@@ -269,16 +257,16 @@ public struct Board: Codable, Equatable, Sendable {
 }
 ```
 
-- [ ] **Step 5: Run tests to verify they pass**
+- [ ] **Step 4: Run tests to verify they pass**
 
 Run: `swift run CadenceTests`
-Expected: PASS, 5 tests in the `BoardModels` suite, plus the 25 existing cycle tests.
+Expected: PASS, 6 tests in the `BoardModels` suite, plus the 25 existing cycle tests — 31 in 4 suites.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add Package.swift Sources/CadenceKit/Board/BoardModels.swift Tests/CadenceKitTests/BoardModelsTests.swift
-git commit -m "feat: board data model and CadenceCLI target"
+git add Sources/CadenceKit/Board/BoardModels.swift Tests/CadenceKitTests/BoardModelsTests.swift
+git commit -m "feat: board data model"
 ```
 
 ---
@@ -1702,6 +1690,22 @@ git commit -m "feat: worktree-aware git repository detection"
 - Create: `Sources/CadenceCLI/Arguments.swift`
 - Create: `Sources/CadenceCLI/TaskCommands.swift`
 - Create: `Sources/CadenceCLI/main.swift`
+- Modify: `Package.swift:13-42`
+
+Declare the target here, alongside its first sources. Insert into the
+`targets:` array after the `Cadence` executable target and before
+`CadenceTests`:
+
+```swift
+        // Target is CadenceCLI, not "cadence": APFS is case-insensitive, so
+        // Sources/cadence would collide with Sources/Cadence. build.sh installs
+        // the produced binary under the name `cadence`.
+        .executableTarget(
+            name: "CadenceCLI",
+            dependencies: ["CadenceKit"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+```
 
 **Interfaces:**
 - Consumes: `BoardFile`, `BoardEngine`, `GitContext`, `GitCLI` from `CadenceKit`.
@@ -1898,7 +1902,7 @@ cd /tmp && "$BIN" task track; echo "exit=$?"
 - [ ] **Step 6: Commit**
 
 ```bash
-git add Sources/CadenceCLI
+git add Package.swift Sources/CadenceCLI
 git commit -m "feat: cadence CLI with task track"
 ```
 
@@ -2210,7 +2214,7 @@ BIN="$(swift build --product CadenceCLI --show-bin-path)/CadenceCLI"
 - [ ] **Step 6: Commit**
 
 ```bash
-git add Sources/CadenceCLI
+git add Package.swift Sources/CadenceCLI
 git commit -m "feat: task naming, listing, removal, pinning and notes"
 ```
 
