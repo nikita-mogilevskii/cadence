@@ -1924,12 +1924,16 @@ cat ~/Library/Application\ Support/Cadence/board.json
 
 # Idempotent: running twice must not create a second task.
 "$BIN" task track
-python3 -c "import json,os;print(len(json.load(open(os.path.expanduser('~/Library/Application Support/Cadence/board.json')))['tasks']))"
+grep -c '"branch"' ~/Library/Application\ Support/Cadence/board.json
 # Expected: 1
 
-# Outside a repo: exits 0, no crash.
-cd /tmp && "$BIN" task track; echo "exit=$?"
-# Expected: exit=0
+# Every one of these must exit 0 and add nothing to the board.
+cd /tmp && "$BIN" task track                              # not a repository
+mkdir -p /tmp/vault && cd /tmp/vault && git init -q \
+    && git switch -qc some-branch && "$BIN" task track    # repo with no commits
+cd <a repo on main> && "$BIN" task track                  # prints: skipped main
+cd <a repo> && git checkout -q --detach HEAD \
+    && "$BIN" task track                                  # detached
 ```
 
 - [ ] **Step 6: Commit**

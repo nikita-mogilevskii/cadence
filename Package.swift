@@ -20,6 +20,14 @@ let package = Package(
             dependencies: ["CadenceKit"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // Target is CadenceCLI, not "cadence": APFS is case-insensitive, so
+        // Sources/cadence would collide with Sources/Cadence. build.sh installs
+        // the produced binary under the name `cadence`.
+        .executableTarget(
+            name: "CadenceCLI",
+            dependencies: ["CadenceKit"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         // Test host: CLT-only machines lack the xctest runner, so `swift test`
         // silently runs nothing. This executable hosts swift-testing instead.
         // Run the suite with: swift run CadenceTests
