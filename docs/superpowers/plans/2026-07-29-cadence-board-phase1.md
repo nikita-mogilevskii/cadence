@@ -748,19 +748,21 @@ Append to `Sources/CadenceKit/Board/BoardEngine.swift`, inside the `BoardEngine`
             // from when the task first left the board, not from the last poll.
             if updated.archivedAt == nil {
                 updated.archivedAt = now
-                updated.archiveReason = {
-                    switch prState {
-                    case .ready: return "pr ready"
-                    case .merged: return "pr merged"
-                    default: return "pr closed"
-                    }
-                }()
+                updated.archiveReason = archiveReason(for: prState)
             }
         case .none, .draft:
             updated.archivedAt = nil
             updated.archiveReason = nil
         }
         return updated
+    }
+
+    private static func archiveReason(for prState: PRState) -> String {
+        switch prState {
+        case .ready: return "pr ready"
+        case .merged: return "pr merged"
+        default: return "pr closed"
+        }
     }
 
     /// Archives what the hooks cannot see.

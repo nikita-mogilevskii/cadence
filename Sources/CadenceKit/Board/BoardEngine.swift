@@ -54,6 +54,122 @@ public enum BoardEngine {
         let words = all.count <= 3 ? all : [all[0], all[1], all[all.count - 1]]
         return words.joined(separator: " ")
     }
+
+    // MARK: - Task collection rules
+
+    /// How long an archived task keeps being polled, so a reopened PR can
+    /// bring it back.
+    public static let archiveRevivalWindow: TimeInterval = 7 * 86_400
+    /// How long an archived task is kept before removal.
+    public static let pruneAge: TimeInterval = 30 * 86_400
+    /// A branch with no commits, untouched this long, is treated as abandoned.
+    public static let abandonedAge: TimeInterval = 3 * 86_400
+
+    public static func isVisible(_ task: BoardTask) -> Bool {
+        task.archivedAt == nil || task.pinned
+    }
+
+    /// Registers a checkout. Upserts on (repoKey, branch): an existing task is
+    /// touched, never duplicated, and its repoPath follows the worktree it was
+    /// last seen in.
+    public static func track(branch: String,
+                             repoKey: String,
+                             repoLabel: String,
+                             repoPath: String,
+                             in tasks: [BoardTask],
+                             now: Date) -> [BoardTask] {
+        guard isTrackable(branch: branch) else { return tasks }
+        var updated = tasks
+        if let index = updated.firstIndex(where: { $0.repoKey == repoKey && $0.branch == branch }) {
+            updated[index].lastSeenAt = now
+            updated[index].repoPath = repoPath
+            updated[index].repoLabel = repoLabel
+            return updated
+        }
+        updated.append(BoardTask(branch: branch,
+                                 repoKey: repoKey,
+                                 repoLabel: repoLabel,
+                                 repoPath: repoPath,
+                                 ticket: ticketKey(fromBranch: branch),
+                                 createdAt: now,
+                                 lastSeenAt: now))
+        return updated
+    }
+
+    /// Folds an observed PR state into a task. Ready, merged and closed archive
+    /// it; none and draft clear the archive so the task returns.
+    ///
+    /// Draft must not archive: the start-ticket workflow opens a draft PR at the
+    /// beginning of a piece of work, so treating any open PR as done would empty
+    /// the board minutes after filling it.
+    public static func apply(prState: PRState, to task: BoardTask, now: Date) -> BoardTask {
+        var updated = task
+        updated.prState = prState
+        updated.prCheckedAt = now
+        switch prState {
+        case .ready, .merged, .closed:
+            // Keep the original timestamp so the revival window is measured
+            // from when the task first left the board, not from the last poll.
+            if updated.archivedAt == nil {
+                updated.archivedAt = now
+                updated.archiveReason = archiveReason(for: prState)
+            }
+        case .none, .draft:
+            updated.archivedAt = nil
+            updated.archiveReason = nil
+        }
+        return updated
+    }
+
+    private static func archiveReason(for prState: PRState) -> String {
+        switch prState {
+        case .ready: return "pr ready"
+        case .merged: return "pr merged"
+        default: return "pr closed"
+        }
+    }
+
+    /// Archives what the hooks cannot see.
+    ///
+    /// post-checkout fires on checkout only. A `git branch -m`, a `git branch
+    /// -d`, or a deleted repository leaves a task with no path off the board,
+    /// and a branch cut but never committed to is permanent litter. This runs
+    /// per repo on every poll.
+    ///
+    /// - Parameters:
+    ///   - existingBranches: every local branch name in the repo, from
+    ///     `for-each-ref refs/heads/`.
+    ///   - repoExists: whether repoKey is still on disk.
+    public static func reconcile(_ tasks: [BoardTask],
+                                 repoKey: String,
+                                 existingBranches: Set<String>,
+                                 repoExists: Bool,
+                                 now: Date) -> [BoardTask] {
+        tasks.map { task in
+            guard task.repoKey == repoKey, task.archivedAt == nil else { return task }
+            var updated = task
+            if !repoExists {
+                updated.archivedAt = now
+                updated.archiveReason = "repo gone"
+            } else if !existingBranches.contains(task.branch) {
+                updated.archivedAt = now
+                updated.archiveReason = "branch gone"
+            } else if task.commitCount == 0,
+                      now.timeIntervalSince(task.lastSeenAt) > abandonedAge {
+                updated.archivedAt = now
+                updated.archiveReason = "abandoned"
+            }
+            return updated
+        }
+    }
+
+    /// Drops archived, unpinned tasks older than `pruneAge`.
+    public static func prune(_ tasks: [BoardTask], now: Date) -> [BoardTask] {
+        tasks.filter { task in
+            guard let archivedAt = task.archivedAt, !task.pinned else { return true }
+            return now.timeIntervalSince(archivedAt) < pruneAge
+        }
+    }
 }
 
 public extension BoardTask {
