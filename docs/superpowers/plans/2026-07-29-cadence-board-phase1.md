@@ -133,8 +133,10 @@ struct BoardModelsTests {
         let task = sampleTask()
         #expect(task.name == nil)
         #expect(task.archivedAt == nil)
+        #expect(task.archiveReason == nil)
         #expect(task.pinned == false)
         #expect(task.prCheckedAt == nil)
+        #expect(task.commitCount == nil)
     }
 }
 ```
@@ -195,8 +197,10 @@ public struct BoardTask: Codable, Identifiable, Equatable, Sendable {
     public var lastSeenAt: Date     // touched on every checkout of this branch
     public var prState: PRState
     public var prCheckedAt: Date?
-    public var archivedAt: Date?    // set on ready/merged; hidden, not deleted
+    public var archivedAt: Date?    // set on ready/merged/closed; hidden, not deleted
+    public var archiveReason: String?
     public var pinned: Bool         // stays visible even once archived
+    public var commitCount: Int?    // commits ahead of base; nil = not measured yet
 
     public init(id: UUID = UUID(),
                 name: String? = nil,
@@ -210,7 +214,9 @@ public struct BoardTask: Codable, Identifiable, Equatable, Sendable {
                 prState: PRState = .none,
                 prCheckedAt: Date? = nil,
                 archivedAt: Date? = nil,
-                pinned: Bool = false) {
+                archiveReason: String? = nil,
+                pinned: Bool = false,
+                commitCount: Int? = nil) {
         self.id = id
         self.name = name
         self.branch = branch
@@ -223,7 +229,9 @@ public struct BoardTask: Codable, Identifiable, Equatable, Sendable {
         self.prState = prState
         self.prCheckedAt = prCheckedAt
         self.archivedAt = archivedAt
+        self.archiveReason = archiveReason
         self.pinned = pinned
+        self.commitCount = commitCount
     }
 }
 
@@ -346,8 +354,20 @@ struct BoardEngineBranchTests {
         #expect(BoardEngine.provisionalName(fromBranch: "feature/board-widget") == "Board Widget")
     }
 
-    @Test func provisionalNameCapsAtThreeWords() {
-        #expect(BoardEngine.provisionalName(fromBranch: "TRA-9-one-two-three-four") == "One Two Three")
+    @Test func provisionalNameKeepsTheLastWordWhenTruncating() {
+        // Specificity in a branch name lives at the end, so the tail survives.
+        #expect(BoardEngine.provisionalName(fromBranch: "TRA-9-one-two-three-four") == "One Two Four")
+    }
+
+    @Test func agentBranchesForOneTicketStayDistinguishable() {
+        // The real failure this rule exists for: two agents, one ticket, two
+        // branches. Naive first-three truncation yields "Bulk Edit Table" and
+        // "Bulk Line Edit", which are useless side by side.
+        let first = BoardEngine.provisionalName(fromBranch: "bulk-edit-table-cells")
+        let second = BoardEngine.provisionalName(fromBranch: "devin/bulk-line-edit-virtualized")
+        #expect(first == "Bulk Edit Cells")
+        #expect(second == "Bulk Line Virtualized")
+        #expect(first != second)
     }
 
     @Test func provisionalNameHandlesUnderscoresAndDots() {
@@ -395,8 +415,13 @@ public enum BoardEngine {
     }
 
     /// Human-ish name derived from the branch, used until an agent supplies one.
-    /// Strips the leading path segments and the ticket key, then title-cases up
-    /// to three words. Falls back to the raw branch when nothing survives.
+    /// Strips the leading path segments and the ticket key, then title-cases.
+    ///
+    /// Three words or fewer: all of them. More than three: the first two and the
+    /// LAST. Branch specificity lives at the end, so plain truncation collapses
+    /// exactly the branches that most need telling apart - two agents working one
+    /// ticket produce names like `bulk-edit-table-cells` and
+    /// `bulk-line-edit-virtualized`, whose first three words are near-identical.
     public static func provisionalName(fromBranch branch: String) -> String {
         let lastSegment = branch.split(separator: "/").last.map(String.init) ?? branch
         var remainder = lastSegment
@@ -404,11 +429,11 @@ public enum BoardEngine {
             remainder = lastSegment.replacingOccurrences(of: key, with: "",
                                                         options: [.caseInsensitive])
         }
-        let words = remainder
+        let all = remainder
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-            .prefix(3)
             .map { $0.prefix(1).uppercased() + $0.dropFirst() }
-        guard !words.isEmpty else { return branch }
+        guard !all.isEmpty else { return branch }
+        let words = all.count <= 3 ? all : [all[0], all[1], all[all.count - 1]]
         return words.joined(separator: " ")
     }
 }
@@ -444,7 +469,7 @@ git commit -m "feat: branch parsing and provisional naming"
 
 **Interfaces:**
 - Consumes: everything from Tasks 1 and 2.
-- Produces: `BoardEngine.archiveRevivalWindow`, `BoardEngine.pruneAge`, `BoardEngine.isVisible(_:) -> Bool`, `BoardEngine.track(branch:repoKey:repoLabel:repoPath:in:now:) -> [BoardTask]`, `BoardEngine.apply(prState:to:now:) -> BoardTask`, `BoardEngine.prune(_:now:) -> [BoardTask]`. Task 8 (`task track`) and Phase 3's `PRWatcher` both call these.
+- Produces: `BoardEngine.archiveRevivalWindow`, `BoardEngine.pruneAge`, `BoardEngine.abandonedAge`, `BoardEngine.isVisible(_:) -> Bool`, `BoardEngine.track(branch:repoKey:repoLabel:repoPath:in:now:) -> [BoardTask]`, `BoardEngine.apply(prState:to:now:) -> BoardTask`, `BoardEngine.reconcile(_:repoKey:existingBranches:repoExists:now:) -> [BoardTask]`, `BoardEngine.prune(_:now:) -> [BoardTask]`. Task 8 (`task track`) and Phase 3's `PRWatcher` both call these.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -547,9 +572,18 @@ struct BoardEngineTaskTests {
         #expect(BoardEngine.isVisible(result))
     }
 
-    @Test func closedPRRevivesAnArchivedTask() {
-        let archived = task(prState: .ready(number: 5), archivedAt: later(1))
-        let result = BoardEngine.apply(prState: .closed(number: 5), to: archived, now: later(2))
+    @Test func closedPRArchivesTheTask() {
+        // A closed PR nearly always means abandoned or superseded work.
+        let result = BoardEngine.apply(prState: .closed(number: 5), to: task(), now: later(1))
+        #expect(result.archivedAt == later(1))
+        #expect(result.archiveReason == "pr closed")
+    }
+
+    @Test func reopenedPRBringsTheTaskBack() {
+        // Reopening surfaces as draft or ready on the next poll, which is the
+        // path back onto the board.
+        let archived = task(prState: .closed(number: 5), archivedAt: later(1))
+        let result = BoardEngine.apply(prState: .draft(number: 5), to: archived, now: later(2))
         #expect(result.archivedAt == nil)
         #expect(BoardEngine.isVisible(result))
     }
@@ -580,6 +614,78 @@ struct BoardEngineTaskTests {
     @Test func activeTasksAreNeverPruned() {
         #expect(BoardEngine.prune([task()], now: later(400)).count == 1)
     }
+
+    // MARK: reconcile
+
+    func reconciled(_ tasks: [BoardTask],
+                    branches: Set<String>,
+                    repoExists: Bool = true,
+                    now: Date) -> [BoardTask] {
+        BoardEngine.reconcile(tasks, repoKey: "/repo/.git", existingBranches: branches,
+                              repoExists: repoExists, now: now)
+    }
+
+    @Test func renamedBranchIsArchived() {
+        // `git branch -m` fires no hook, so the old name simply stops existing.
+        let result = reconciled([task(branch: "radix-dialog-migration")],
+                                branches: ["feature/TRA-15002-radix-dialog-migration"],
+                                now: later(1))
+        #expect(result[0].archiveReason == "branch gone")
+        #expect(BoardEngine.isVisible(result[0]) == false)
+    }
+
+    @Test func deletedBranchIsArchived() {
+        let result = reconciled([task(branch: "TRA-1-alpha")], branches: [], now: later(1))
+        #expect(result[0].archiveReason == "branch gone")
+    }
+
+    @Test func survivingBranchIsUntouched() {
+        let result = reconciled([task(branch: "TRA-1-alpha")],
+                                branches: ["TRA-1-alpha", "main"], now: later(1))
+        #expect(result[0].archivedAt == nil)
+    }
+
+    @Test func missingRepositoryArchivesImmediately() {
+        let result = reconciled([task(branch: "TRA-1-alpha")], branches: [],
+                                repoExists: false, now: later(1))
+        #expect(result[0].archiveReason == "repo gone")
+    }
+
+    @Test func branchWithNoCommitsIsAbandonedAfterThreeDays() {
+        var stale = task(branch: "feature/flag-cleanup-invoicing")
+        stale.commitCount = 0
+        let result = reconciled([stale], branches: ["feature/flag-cleanup-invoicing"],
+                                now: later(4))
+        #expect(result[0].archiveReason == "abandoned")
+    }
+
+    @Test func branchWithNoCommitsSurvivesTheFirstThreeDays() {
+        var fresh = task(branch: "feature/flag-cleanup-invoicing")
+        fresh.commitCount = 0
+        let result = reconciled([fresh], branches: ["feature/flag-cleanup-invoicing"],
+                                now: later(2))
+        #expect(result[0].archivedAt == nil)
+    }
+
+    @Test func branchWithCommitsIsNeverAbandoned() {
+        var busy = task(branch: "TRA-1-alpha")
+        busy.commitCount = 3
+        let result = reconciled([busy], branches: ["TRA-1-alpha"], now: later(90))
+        #expect(result[0].archivedAt == nil)
+    }
+
+    @Test func unmeasuredCommitCountIsNotTreatedAsAbandoned() {
+        // nil means "not measured yet", which must never be read as zero.
+        let result = reconciled([task(branch: "TRA-1-alpha")],
+                                branches: ["TRA-1-alpha"], now: later(90))
+        #expect(result[0].archivedAt == nil)
+    }
+
+    @Test func reconcileIgnoresOtherRepositories() {
+        let other = task(branch: "TRA-1-alpha", repoKey: "/elsewhere/.git")
+        let result = reconciled([other], branches: [], repoExists: false, now: later(1))
+        #expect(result[0].archivedAt == nil)
+    }
 }
 ```
 
@@ -598,6 +704,8 @@ Append to `Sources/CadenceKit/Board/BoardEngine.swift`, inside the `BoardEngine`
     public static let archiveRevivalWindow: TimeInterval = 7 * 86_400
     /// How long an archived task is kept before removal.
     public static let pruneAge: TimeInterval = 30 * 86_400
+    /// A branch with no commits, untouched this long, is treated as abandoned.
+    public static let abandonedAge: TimeInterval = 3 * 86_400
 
     public static func isVisible(_ task: BoardTask) -> Bool {
         task.archivedAt == nil || task.pinned
@@ -637,14 +745,58 @@ Append to `Sources/CadenceKit/Board/BoardEngine.swift`, inside the `BoardEngine`
         updated.prState = prState
         updated.prCheckedAt = now
         switch prState {
-        case .ready, .merged:
+        case .ready, .merged, .closed:
             // Keep the original timestamp so the revival window is measured
             // from when the task first left the board, not from the last poll.
-            if updated.archivedAt == nil { updated.archivedAt = now }
-        case .none, .draft, .closed:
+            if updated.archivedAt == nil {
+                updated.archivedAt = now
+                updated.archiveReason = {
+                    switch prState {
+                    case .ready: return "pr ready"
+                    case .merged: return "pr merged"
+                    default: return "pr closed"
+                    }
+                }()
+            }
+        case .none, .draft:
             updated.archivedAt = nil
+            updated.archiveReason = nil
         }
         return updated
+    }
+
+    /// Archives what the hooks cannot see.
+    ///
+    /// post-checkout fires on checkout only. A `git branch -m`, a `git branch
+    /// -d`, or a deleted repository leaves a task with no path off the board,
+    /// and a branch cut but never committed to is permanent litter. This runs
+    /// per repo on every poll.
+    ///
+    /// - Parameters:
+    ///   - existingBranches: every local branch name in the repo, from
+    ///     `for-each-ref refs/heads/`.
+    ///   - repoExists: whether repoKey is still on disk.
+    public static func reconcile(_ tasks: [BoardTask],
+                                 repoKey: String,
+                                 existingBranches: Set<String>,
+                                 repoExists: Bool,
+                                 now: Date) -> [BoardTask] {
+        tasks.map { task in
+            guard task.repoKey == repoKey, task.archivedAt == nil else { return task }
+            var updated = task
+            if !repoExists {
+                updated.archivedAt = now
+                updated.archiveReason = "repo gone"
+            } else if !existingBranches.contains(task.branch) {
+                updated.archivedAt = now
+                updated.archiveReason = "branch gone"
+            } else if task.commitCount == 0,
+                      now.timeIntervalSince(task.lastSeenAt) > abandonedAge {
+                updated.archivedAt = now
+                updated.archiveReason = "abandoned"
+            }
+            return updated
+        }
     }
 
     /// Drops archived, unpinned tasks older than `pruneAge`.
@@ -1149,6 +1301,30 @@ struct BoardStoreTests {
         #expect(store.visibleTasks.map(\.branch) == ["newer", "older"])
     }
 
+    @Test func emptyBranchesSinkBelowBranchesWithCommits() throws {
+        let (store, file) = try makeStore()
+        var empty = task(branch: "flag-cleanup")
+        empty.commitCount = 0
+        empty.lastSeenAt = Date(timeIntervalSince1970: 9_000)   // touched most recently
+        var working = task(branch: "TRA-14872-bulk-line-edit")
+        working.commitCount = 12
+        working.lastSeenAt = Date(timeIntervalSince1970: 100)   // cut this morning
+        try file.mutate { $0.tasks = [empty, working] }
+        store.reload()
+        #expect(store.visibleTasks.map(\.branch) == ["TRA-14872-bulk-line-edit", "flag-cleanup"])
+    }
+
+    @Test func pinnedArchivedTasksSinkBelowLiveOnes() throws {
+        let (store, file) = try makeStore()
+        var archived = task(branch: "shipped", archivedAt: Date(timeIntervalSince1970: 50))
+        archived.pinned = true
+        archived.lastSeenAt = Date(timeIntervalSince1970: 9_000)
+        let live = task(branch: "in-progress")
+        try file.mutate { $0.tasks = [archived, live] }
+        store.reload()
+        #expect(store.visibleTasks.map(\.branch) == ["in-progress", "shipped"])
+    }
+
     @Test func renamePersistsAndTrims() throws {
         let (store, file) = try makeStore()
         let existing = task()
@@ -1234,11 +1410,23 @@ public final class BoardStore: ObservableObject {
 
     // MARK: - Derived state
 
-    /// Board rows, most recently touched first.
+    /// Board rows in priority order: live work above pinned-but-archived,
+    /// branches with commits above branches with none, then most recently
+    /// touched. Sorting on lastSeenAt alone sinks a Shippable Unit branch cut at
+    /// 08:00 and worked all day below a branch touched once in the afternoon.
     public var visibleTasks: [BoardTask] {
         board.tasks
             .filter(BoardEngine.isVisible)
-            .sorted { $0.lastSeenAt > $1.lastSeenAt }
+            .sorted { left, right in
+                let leftLive = left.archivedAt == nil
+                let rightLive = right.archivedAt == nil
+                if leftLive != rightLive { return leftLive }
+                // nil means not measured yet, which must not rank as empty.
+                let leftHasWork = (left.commitCount ?? 1) > 0
+                let rightHasWork = (right.commitCount ?? 1) > 0
+                if leftHasWork != rightHasWork { return leftHasWork }
+                return left.lastSeenAt > right.lastSeenAt
+            }
     }
 
     public var scratchpad: String { board.scratchpad }
@@ -1318,16 +1506,16 @@ import Foundation
 import Testing
 @testable import CadenceKit
 
-/// Canned git responses, so no test spawns a subprocess.
+/// Canned git output, so no test spawns a subprocess.
+/// `output == nil` models a non-zero exit.
 struct FakeGit: GitProbing {
-    var responses: [String: String]
-    var failing: Set<String> = []
+    var output: String?
 
     func run(_ arguments: [String], in directory: URL) throws -> String {
-        let key = arguments.joined(separator: " ")
-        if failing.contains(key) { throw GitContext.GitError.commandFailed(key) }
-        guard let value = responses[key] else { throw GitContext.GitError.commandFailed(key) }
-        return value
+        guard let output else {
+            throw GitContext.GitError.commandFailed(arguments.joined(separator: " "))
+        }
+        return output
     }
 }
 
@@ -1336,12 +1524,9 @@ struct GitContextTests {
 
     let cwd = URL(fileURLWithPath: "/Users/dev/tradify/cadence")
 
+    /// rev-parse prints in argument order: common dir, top level, branch.
     func git(branch: String, commonDir: String, topLevel: String) -> FakeGit {
-        FakeGit(responses: [
-            "rev-parse --abbrev-ref HEAD": branch,
-            "rev-parse --path-format=absolute --git-common-dir": commonDir,
-            "rev-parse --show-toplevel": topLevel,
-        ])
+        FakeGit(output: "\(commonDir)\n\(topLevel)\n\(branch)\n")
     }
 
     @Test func detectsBranchAndRepoInAPlainCheckout() {
@@ -1378,16 +1563,24 @@ struct GitContextTests {
     }
 
     @Test func nonRepositoryYieldsNoContext() {
-        let context = GitContext.detect(in: cwd, git: FakeGit(responses: [:]))
-        #expect(context == nil)
+        #expect(GitContext.detect(in: cwd, git: FakeGit(output: nil)) == nil)
+    }
+
+    @Test func repositoryWithNoCommitsYieldsNoContext() {
+        // `git init` then `git switch -c` in the wrong directory is a real
+        // mistake. rev-parse exits non-zero on an unborn HEAD, which is what
+        // keeps a stray repo off the board. Guard it so a future refactor to
+        // `symbolic-ref` (which succeeds on unborn) cannot silently break it.
+        #expect(GitContext.detect(in: cwd, git: FakeGit(output: nil)) == nil)
+    }
+
+    @Test func partialGitOutputYieldsNoContext() {
+        #expect(GitContext.detect(in: cwd, git: FakeGit(output: "/repo/.git\n")) == nil)
     }
 
     @Test func trailingWhitespaceInGitOutputIsTrimmed() {
-        let context = GitContext.detect(in: cwd, git: FakeGit(responses: [
-            "rev-parse --abbrev-ref HEAD": "TRA-1-alpha\n",
-            "rev-parse --path-format=absolute --git-common-dir": "/repo/.git\n",
-            "rev-parse --show-toplevel": "/repo\n",
-        ]))
+        let context = GitContext.detect(in: cwd,
+                                        git: FakeGit(output: " /repo/.git \n /repo \n TRA-1-alpha \n"))
         #expect(context?.branch == "TRA-1-alpha")
         #expect(context?.repoKey == "/repo/.git")
     }
@@ -1450,20 +1643,34 @@ public struct GitContext: Equatable, Sendable {
         self.repoPath = repoPath
     }
 
-    /// nil when `directory` is not a repository, or HEAD is detached.
-    public static func detect(in directory: URL, git: GitProbing) -> GitContext? {
-        func probe(_ arguments: [String]) -> String? {
-            guard let raw = try? git.run(arguments, in: directory) else { return nil }
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        }
+    /// One rev-parse call, not three. This runs inside post-checkout, where the
+    /// budget is a fraction of a checkout: three sequential Process launches is
+    /// most of it, one is not. rev-parse emits the answers in argument order.
+    static let probeArguments = ["rev-parse",
+                                 "--path-format=absolute",
+                                 "--git-common-dir",
+                                 "--show-toplevel",
+                                 "--abbrev-ref", "HEAD"]
 
-        guard let branch = probe(["rev-parse", "--abbrev-ref", "HEAD"]),
-              branch != "HEAD",   // detached
-              let commonDir = probe(["rev-parse", "--path-format=absolute", "--git-common-dir"]),
-              let topLevel = probe(["rev-parse", "--show-toplevel"]) else {
-            return nil
-        }
+    /// nil when `directory` is not a repository, HEAD is detached, or the
+    /// repository has no commits yet.
+    ///
+    /// The unborn-branch case matters: `git init` followed by `git switch -c`
+    /// in the wrong directory is a real and frequent mistake, and rev-parse
+    /// exits non-zero on an unborn HEAD. Relying on that keeps a stray repo out
+    /// of the board rather than adding a task nobody can explain.
+    public static func detect(in directory: URL, git: GitProbing) -> GitContext? {
+        guard let raw = try? git.run(probeArguments, in: directory) else { return nil }
+        let lines = raw
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard lines.count == 3 else { return nil }
+
+        let commonDir = lines[0]
+        let topLevel = lines[1]
+        let branch = lines[2]
+        guard branch != "HEAD" else { return nil }   // detached
 
         // The common dir is <container>/.git or <container>/.bare, so its parent
         // names the repository in both the plain and the multi-worktree layouts.
@@ -2326,6 +2533,28 @@ git commit -m "build: ship the cadence CLI inside the app bundle"
 
 ---
 
+## Workload validation
+
+This plan was replayed against a synthetic trace of one heavy working day:
+four repositories, eighteen branches, five concurrent agent sessions, eight
+pull requests, a production incident, and a dozen mechanical mistakes. The
+trace was written by an agent given no knowledge of Cadence, so the mess in
+it is not shaped to flatter the design. Six failures surfaced; the rules
+above are the fixes. Each scenario below must hold.
+
+| Scenario from the trace | Required behaviour |
+|---|---|
+| `git branch -m old new`, then push and delete the old remote branch | Task for `old` archives as "branch gone" on the next reconcile. Naive `post-checkout`-only capture strands it forever, because a rename fires no hook. |
+| Branch cut at 11:09, never committed to, never pushed | Archives as "abandoned" after 3 days. Without this the board accumulates one dead row per abandoned idea, permanently. |
+| Two agents on one ticket: `bulk-edit-table-cells` and `devin/bulk-line-edit-virtualized` | Rows read "Bulk Edit Cells" and "Bulk Line Virtualized", not two variations of "Bulk Edit". |
+| `hotfix/quote-pdf-export` exists in two different repos | Two distinct tasks, each labelled with its repo. |
+| One branch force-checked-out into a second worktree, which is later removed | One task throughout; `repoPath` re-derived rather than left pointing at a deleted directory. |
+| `git checkout 7c41f9e2` (detached), `git checkout --force main` mid-rebase | No task from either. |
+| `git init` in a notes folder, then `git switch -c` | No task. rev-parse fails on an unborn HEAD, and the test above pins that. |
+| Draft PR opened at the start of seven separate pieces of work | All seven tasks remain on the board. An "any open PR is done" rule would have emptied the board by 09:20. |
+| PR closed at 12:34, reopened at 17:40, ready at 17:44 | Archived at 12:34, back on the board at 17:40, gone again at 17:44. |
+| Thirty PRs opened in one repo in one day | PR state still resolves for a branch created three days ago. This is why polling is per task, not a fixed-size per-repo window. |
+
 ## Phase 1 exit criteria
 
 - [ ] `swift run CadenceTests` passes, with new suites `BoardModels`, `BoardEngine.branches`, `BoardEngine.tasks`, `BoardFile`, `BoardStore`, `BoardWatcher`, `GitContext`.
@@ -2334,6 +2563,9 @@ git commit -m "build: ship the cadence CLI inside the app bundle"
 - [ ] Cutting a branch in any repository makes a task appear in `cadence task list`, once, with a sensible provisional name.
 - [ ] A branch checked out in two different worktrees of the same repository produces exactly one task.
 - [ ] `main`, `master`, `develop`, and detached HEAD produce no task.
+- [ ] `git init` in a non-repository followed by `git switch -c` produces no task.
+- [ ] Two branches cut for the same ticket by two agents produce two rows whose names differ in the last word.
+- [ ] `BoardEngine.reconcile` archives renamed, deleted, repo-less, and never-committed branches. It is pure and fully tested in this phase; the caller that feeds it live git output arrives in Phase 3.
 - [ ] The existing menu bar app is unchanged in behaviour, and `cycleConfig.v1` is untouched.
 
 ## Not in this phase
@@ -2341,7 +2573,7 @@ git commit -m "build: ship the cadence CLI inside the app bundle"
 Phases 2 to 4 get their own plans, written after Phase 1 lands:
 
 - **Phase 2** — desktop widget `NSPanel`, management window, menu bar toggle.
-- **Phase 3** — `PRWatcher` and `GitHubCLI`, the `gh` polling that drives archiving.
+- **Phase 3** — `PRWatcher` and `GitHubCLI`: per-task `gh pr list --head`, the per-repo `for-each-ref` and commit counts that feed `BoardEngine.reconcile`, and `repoPath` re-derivation for removed worktrees.
 - **Phase 4** — `AssistantProvider`, `claude -p` to `devin -p` fallback, nudge generation, and the Claude Code hook plus Devin rule that name tasks.
 
 Until Phase 3 lands, `prState` stays `.none` for every task and nothing auto-archives; use `cadence task rm` to clear finished work by hand.

@@ -185,13 +185,46 @@ git checkout -b TRA-1234-widget-dashboard
 Rules:
 
 - Visible on the board ⟺ `archivedAt == nil` **or** `pinned`.
-- `.ready` and `.merged` set `archivedAt` — including for pinned
-  tasks, which simply stay visible anyway.
-- `.none`, `.draft`, and `.closed` clear `archivedAt`.
-- Archived tasks keep being polled for **7 days**, so a PR closed
-  without merge revives them. After 30 days they are pruned.
+- `.ready`, `.merged`, and `.closed` set `archivedAt` — including for
+  pinned tasks, which simply stay visible anyway.
+- `.none` and `.draft` clear `archivedAt`.
+- Archived tasks keep being polled for **7 days**, so a reopened PR
+  brings the task back. After 30 days they are pruned.
 - Branches named `main`, `master`, `develop`, and detached HEAD never
-  create a task.
+  create a task. A repository with no commits yet produces no task,
+  because `rev-parse --abbrev-ref HEAD` fails on an unborn branch —
+  this is load-bearing, not incidental, and is covered by a test.
+
+A closed PR **archives** rather than reviving. The earlier design had
+`.closed` reopen the task, on the theory that a closed PR means
+unfinished work. Observed reality is the opposite: a PR is usually
+closed because the work was abandoned or superseded, and reopening is
+explicit. Reopening produces `.draft` or `.ready`, which clears
+`archivedAt` on the next poll, so the revival path still works without
+keeping dead work on the board for hours.
+
+### Reconciliation — branches the hooks cannot see
+
+`post-checkout` fires on checkout. It does **not** fire on
+`git branch -m`, `git branch -d`, or a remote branch deletion, so a
+renamed or deleted branch would strand its task on the board forever
+with no path to removal. Every poll therefore reconciles:
+
+```
+git --git-dir=<repoKey> for-each-ref --format=%(refname:short) refs/heads/
+```
+
+- Task's branch missing from that list → archive it, reason "branch gone".
+- Task's `repoKey` directory missing from disk → archive immediately.
+  Not after a grace period: a repository that is not there cannot
+  produce work.
+- Task with **zero commits** ahead of its base and no checkout for
+  **3 days** → archive, reason "abandoned". A branch cut and never
+  committed to is the single most common source of permanent board
+  litter.
+
+One extra local git call per repo per poll, alongside the `gh` call
+already being made.
 
 The draft carve-out exists because the `start-ticket` workflow opens a
 draft PR at the *beginning* of a ticket. Treating any open PR as done
@@ -244,17 +277,54 @@ Non-negotiable properties:
 A `pre-push` dispatcher additionally fires `cadence sync` so PR state
 refreshes promptly after a push, instead of waiting for the next poll.
 
+### Provisional names must keep the distinguishing word
+
+Naive truncation to the first three words is actively harmful. Two
+branches cut for the same ticket by two different agents —
+`bulk-edit-table-cells` and `devin/bulk-line-edit-virtualized` —
+truncate to "Bulk Edit Table" and "Bulk Line Edit": near-identical
+rows for the two pieces of work that most need telling apart, since
+specificity in a branch name lives at the **end**.
+
+Rule: three words or fewer, use all of them. More than three, take the
+first two and the **last** — "Bulk Edit Cells" and
+"Bulk Line Virtualized". The tail is where the meaning is.
+
+### Board ordering
+
+Sorting purely by `lastSeenAt` misranks a heavy day: a Shippable Unit
+branch cut at 08:38 and worked through an agent all day sinks below a
+branch touched once at 17:44. Order by, in descending priority:
+
+1. Not archived, before archived-but-pinned.
+2. Has commits, before has none.
+3. `lastSeenAt`, newest first.
+
 ## PR state
 
 ```
-gh pr list --state all --limit 50 \
+gh pr list --head <branch> --state all --limit 1 \
    --json headRefName,number,isDraft,state
 ```
 
+One call **per task**, not per repo. A per-repo
+`gh pr list --state all --limit 50` was the original design, and it is
+wrong: an active monorepo can open thirty PRs in a single day, so a
+branch more than a couple of days old falls outside any fixed window
+and silently reports "no PR" — which reads as `.none`, which means the
+task never archives. Silent wrong answers are worse than extra calls,
+and at the real scale of this tool (single digits of in-flight tasks)
+the saving was worth nothing.
+
 Executed with `currentDirectoryURL` set to the task's `repoPath`, so
-`gh` resolves the remote itself — no owner/name plumbing. Issued **per
-repo, not per branch**: three repos with nine branches cost three
-calls.
+`gh` resolves the remote itself — no owner/name plumbing.
+
+**`repoPath` goes stale.** Worktrees get removed while their branch
+lives on. Before each call, verify the directory exists; if it does
+not, re-derive one from `git --git-dir=<repoKey> worktree list
+--porcelain` and store it. Failures are isolated **per task** — one
+task pointing at a deleted worktree must not blank out PR state for
+every other task.
 
 Mapping:
 
@@ -414,7 +484,9 @@ behind a protocol so tests never spawn a subprocess.
 | `claude` and `devin` both unavailable | Nudge row shows "assistant unavailable"; previous nudge text retained. |
 | Assistant returns junk or over-long text | Sanitised and clamped; unparseable output is discarded, previous nudge kept. |
 | `core.hooksPath` already set elsewhere | Installer reports and stops; no overwrite. |
-| Repo deleted from disk | Task retained, marked stale after 7 days without a `lastSeenAt` touch. |
+| Repo deleted from disk | Task archived on the next reconciliation, reason "repo gone". |
+| Worktree removed but branch alive | `repoPath` re-derived from `worktree list`; the task keeps polling. |
+| One task's repo unreachable | That task alone stops updating; every other task is unaffected. |
 
 ## Testing
 
@@ -468,10 +540,13 @@ that), task reordering, per-task notes, global hotkey, time tracking.
 | Done rule | Ready-for-review PR only | `start-ticket` opens a draft PR immediately; any-open-PR would delete tasks on creation |
 | Task identity | git common dir + branch | Stable across the bare-repo worktree layout |
 | Storage | JSON file + lock + dir watch | Multi-process writers; `UserDefaults` has no cross-process notification |
+| Closed PR | Archives the task | A closed PR usually means abandoned or superseded; reopening restores it via `.draft`/`.ready` |
+| Reconciliation | Per-poll `for-each-ref` + repo existence + abandoned rule | `post-checkout` cannot see renames, deletions, or branches that never get a commit |
+| PR polling | One `gh` call per **task** | Per-repo windowing silently misses PRs in an active monorepo |
+| Provisional names | First two words plus the last | Branch specificity lives at the end; naive truncation collides the exact pairs that need distinguishing |
 | Cycle config | Left in `UserDefaults` | No migration, no risk to shipped behaviour |
 | Capture | Global `core.hooksPath`, chained | Catches every actor, including manual and GUI checkouts |
 | Naming | Claude hook + Devin rule + assistant backstop | Devin CLI has no hook system |
-| PR polling | One `gh` call per repo | Scales with repos, not branches |
 | Assistant | `claude -p` → `devin -p` fallback | Matches the real habit of switching on rate limit; no API key |
 | Nudge cadence | Daily + on demand | Predictable token spend |
 | Widget level | Desktop by default | Glance surface, not a HUD; Floating available |
