@@ -12,11 +12,13 @@ APP="build/Cadence.app"
 BIN_DIR="$(swift build -c release --product Cadence --show-bin-path)"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 cp "$BIN_DIR/Cadence" "$APP/Contents/MacOS/Cadence"
-# Target is CadenceCLI because APFS is case-insensitive and Sources/cadence
-# would collide with Sources/Cadence. It ships under the name people type.
-cp "$BIN_DIR/CadenceCLI" "$APP/Contents/MacOS/cadence"
+# The CLI goes in Helpers, NOT MacOS. APFS is case-insensitive, so
+# MacOS/cadence and MacOS/Cadence are the same file, and copying the CLI
+# there silently overwrites the app binary - producing a bundle whose
+# CFBundleExecutable is the command line tool and which cannot launch.
+cp "$BIN_DIR/CadenceCLI" "$APP/Contents/Helpers/cadence"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
 # Icon is optional: scripts/makeicon.swift generates build/AppIcon.icns
@@ -30,7 +32,7 @@ echo "Built $APP"
 # Put `cadence` on PATH without sudo. ~/.local/bin is where claude and devin live.
 LINK_DIR="$HOME/.local/bin"
 mkdir -p "$LINK_DIR"
-ln -sf "$PWD/$APP/Contents/MacOS/cadence" "$LINK_DIR/cadence"
+ln -sf "$PWD/$APP/Contents/Helpers/cadence" "$LINK_DIR/cadence"
 echo "Linked $LINK_DIR/cadence"
 case ":$PATH:" in
     *":$LINK_DIR:"*) ;;

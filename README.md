@@ -138,8 +138,11 @@ The installed hooks embed an absolute path to the binary, which lives inside
 hooks then quietly do nothing, and checkouts are unaffected. Re-run
 `./build.sh` and `cadence install-hooks` to repoint them.
 
-PR state and the assistant nudge are not wired up yet — until then nothing
-auto-archives, so clear finished work with `cadence task rm`.
+The desktop widget and the board window are live. Turn the widget on from the
+menu bar panel, and choose whether it sits behind your windows or on top of
+them. PR state and the assistant nudge are not wired up yet, so nothing
+auto-archives — clear finished work with `cadence task rm`, or from the board
+window.
 
 ## License
 
