@@ -1590,6 +1590,21 @@ struct GitContextTests {
         #expect(context?.branch == "TRA-1-alpha")
         #expect(context?.repoKey == "/repo/.git")
     }
+
+    @Test func detectIsASingleGitInvocation() {
+        // The hook budget is a fraction of a checkout, and Process launches are
+        // the expensive part. rev-parse answers all three in one call.
+        final class CountingGit: GitProbing, @unchecked Sendable {
+            private(set) var calls = 0
+            func run(_ arguments: [String], in directory: URL) throws -> String {
+                calls += 1
+                return "/repo/.git\n/repo\nTRA-1-alpha\n"
+            }
+        }
+        let counting = CountingGit()
+        _ = GitContext.detect(in: cwd, git: counting)
+        #expect(counting.calls == 1)
+    }
 }
 ```
 
