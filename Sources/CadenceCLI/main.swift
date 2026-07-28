@@ -4,9 +4,20 @@ let usage = """
 cadence - Cadence board control
 
 USAGE
-  cadence task track [--quiet]        register the current branch
+  cadence task track [--quiet]              register the current branch
+  cadence task name [--branch <b>] <name>   set a task's 2-3 word name
+  cadence task list [--all] [--json]        show tasks
+  cadence task rm [<id|branch>]             remove a task
+  cadence task pin [<id|branch>] [--off]    keep a task visible once archived
 
-Run `cadence help` for this message.
+  cadence note show                         print the scratchpad
+  cadence note set <text>                   replace the scratchpad
+  cadence note append <text>                add a scratchpad line
+
+  cadence nudge set <text> [--provider <p>] set the assistant nudge
+  cadence sync                              refresh state for this branch
+
+Without <id|branch>, commands act on the branch checked out here.
 """
 
 let arguments = Arguments(Array(CommandLine.arguments.dropFirst()))
@@ -16,6 +27,10 @@ let arguments = Arguments(Array(CommandLine.arguments.dropFirst()))
 func dispatchTask(_ arguments: Arguments) -> Int32 {
     switch arguments.positionals.count > 1 ? arguments.positionals[1] : nil {
     case "track": return TaskCommands.track(arguments)
+    case "name": return TaskCommands.name(arguments)
+    case "list": return TaskCommands.list(arguments)
+    case "rm": return TaskCommands.remove(arguments)
+    case "pin": return TaskCommands.pin(arguments)
     case let unknown?:
         printError("unknown task command '\(unknown)'")
         return 2
@@ -28,6 +43,9 @@ func dispatchTask(_ arguments: Arguments) -> Int32 {
 func dispatch(_ arguments: Arguments) -> Int32 {
     switch arguments.positionals.first {
     case "task": return dispatchTask(arguments)
+    case "note": return NoteCommands.note(arguments)
+    case "nudge": return NoteCommands.nudge(arguments)
+    case "sync": return TaskCommands.sync(arguments)
     case "help", nil:
         print(usage)
         return 0

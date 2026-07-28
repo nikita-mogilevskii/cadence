@@ -2055,7 +2055,12 @@ Append to `Sources/CadenceCLI/TaskCommands.swift`, inside `enum TaskCommands`:
             printError("no matching task")
             return 1
         }
-        try? file.mutate { board in board.tasks.removeAll { $0.id == target.id } }
+        do {
+            try file.mutate { board in board.tasks.removeAll { $0.id == target.id } }
+        } catch {
+            printError("could not update the board: \(error)")
+            return 1
+        }
         print("removed \(target.displayName)")
         return 0
     }
