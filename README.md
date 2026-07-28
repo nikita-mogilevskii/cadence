@@ -90,14 +90,56 @@ Initialisation back-computes `cycleStart` from "we're in week *k* and weeks roll
 ## Development
 
 ```bash
-swift build              # compile
-swift run CadenceTests   # run the test suite (25 tests)
-./build.sh               # assemble signed Cadence.app
+swift build                        # compile
+swift run CadenceTests             # run the test suite (111 tests)
+swift build --product CadenceCLI   # build just the CLI
+./build.sh                         # assemble signed Cadence.app, link `cadence`
 ```
 
 > **Why not `swift test`?** On machines with only Command Line Tools (no Xcode) there is no `xctest` host binary, so `swift test` silently runs zero tests. The suite is therefore an executable swift-testing host — `swift run CadenceTests`.
 
 Architecture: `CadenceKit` library (models, pure `CycleEngine` date math, observable `CycleStore`) + thin SwiftUI `MenuBarExtra` executable. Design docs live in [`docs/superpowers/`](docs/superpowers/).
+
+## Board (in development)
+
+Cadence also tracks the branches you have in flight. A global git hook
+registers every branch you check out — by hand, from a GUI client, or by an AI
+agent — and an agent names it in two or three words. The task leaves the board
+once its pull request is ready for review.
+
+```bash
+./build.sh              # also links `cadence` into ~/.local/bin
+cadence install-hooks   # chains to your repo-local hooks, never replaces them
+cadence task list
+```
+
+| Command | Does |
+|---|---|
+| `cadence task track` | Register the current branch (what the hook calls) |
+| `cadence task name <name>` | Set the 2-3 word name — what agents are told to run |
+| `cadence task list [--all] [--json]` | Show tasks |
+| `cadence task rm [<id\|branch>]` | Remove a task |
+| `cadence task pin [<id\|branch>] [--off]` | Keep a task visible once archived |
+| `cadence note show\|set\|append <text>` | The scratchpad |
+| `cadence uninstall-hooks` | Restore your previous `core.hooksPath` |
+
+`main`, `master`, `develop`, a detached HEAD, and a repository with no commits
+never create a task. Board state lives in
+`~/Library/Application Support/Cadence/board.json`.
+
+`install-hooks` sets the **global** `core.hooksPath`, so it affects every
+repository on the machine. It refuses to overwrite an existing value unless
+you pass `--force`, and saves the old one so `uninstall-hooks` can put it back.
+The hooks chain to each repository's own hooks rather than replacing them, and
+every one of them exits 0 no matter what — a hook must never fail a checkout.
+
+The installed hooks embed an absolute path to the binary, which lives inside
+`build/Cadence.app`. Moving or deleting the repository breaks that path; the
+hooks then quietly do nothing, and checkouts are unaffected. Re-run
+`./build.sh` and `cadence install-hooks` to repoint them.
+
+PR state and the assistant nudge are not wired up yet — until then nothing
+auto-archives, so clear finished work with `cadence task rm`.
 
 ## License
 
