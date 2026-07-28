@@ -74,11 +74,16 @@ final class Fired: @unchecked Sendable {
         lock.lock(); didFire = true; lock.unlock()
     }
 
+    /// Locking lives in a synchronous method: NSLock is unavailable from an
+    /// async context, and is an error under the Swift 6 language mode.
+    private func read() -> Bool {
+        lock.lock(); defer { lock.unlock() }; return didFire
+    }
+
     func wait(timeout: TimeInterval) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            lock.lock(); let value = didFire; lock.unlock()
-            if value { return true }
+            if read() { return true }
             try? await Task.sleep(for: .milliseconds(20))
         }
         return false

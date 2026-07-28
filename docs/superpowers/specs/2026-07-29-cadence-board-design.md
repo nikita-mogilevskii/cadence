@@ -256,10 +256,25 @@ if [ "$3" = "1" ] && [ -x "$CADENCE_BIN" ]; then
     "$CADENCE_BIN" task track --quiet >/dev/null 2>&1 || true
 fi
 # chain to the repo's own hook so we never silently disable it
-repo_hook="$(git rev-parse --git-path hooks/post-checkout)"
-[ -x "$repo_hook" ] && exec "$repo_hook" "$@"
+git_common_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+repo_hook="$git_common_dir/hooks/post-checkout"
+if [ -n "$git_common_dir" ] && [ -x "$repo_hook" ] && [ "$repo_hook" != "$0" ]; then
+    exec "$repo_hook" "$@"
+fi
 exit 0
 ```
+
+**The chaining path must not go through `git rev-parse --git-path`.**
+`--git-path hooks/<name>` *honours `core.hooksPath`*, so under a global
+hooks directory it resolves to the dispatcher itself and the `exec`
+recurses without bound — a fork bomb on every checkout in every
+repository on the machine. An earlier draft of this spec had exactly
+that, and it hung a test checkout for five minutes before being caught.
+Resolve from `--git-common-dir` instead, which ignores `core.hooksPath`,
+and keep the `!= "$0"` comparison as a second line of defence.
+
+The script templates therefore live in `CadenceKit` (`HookScripts`), not
+in the CLI, so this behaviour is covered by tests rather than by review.
 
 Non-negotiable properties:
 

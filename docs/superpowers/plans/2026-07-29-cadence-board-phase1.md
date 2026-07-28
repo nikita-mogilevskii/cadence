@@ -2265,19 +2265,32 @@ git commit -m "feat: task naming, listing, removal, pinning and notes"
 ### Task 10: `install-hooks` and `uninstall-hooks`
 
 **Files:**
+- Create: `Sources/CadenceKit/Board/HookScripts.swift`
+- Create: `Tests/CadenceKitTests/HookScriptsTests.swift`
 - Create: `Sources/CadenceCLI/HookCommands.swift`
 - Modify: `Sources/CadenceCLI/main.swift`
 
 **Interfaces:**
 - Consumes: `Arguments`, `printError`, `GitCLI`.
-- Produces: `HookCommands.install(_:) -> Int32`, `HookCommands.uninstall(_:) -> Int32`.
+- Produces: `HookScripts.names: [String]`, `HookScripts.script(for:binary:) -> String?` in CadenceKit; `HookCommands.install(_:) -> Int32`, `HookCommands.uninstall(_:) -> Int32` in the CLI.
 
 Safety requirements this task must satisfy, all of them stated in the spec:
 
 - The dispatcher must **chain** to the repository's own hook, because `core.hooksPath` overrides repo-local hooks wholesale.
+- **The chain target must be resolved from `--git-common-dir`, never from `git rev-parse --git-path hooks/<name>`.** `--git-path` honours `core.hooksPath`, so under a global hooks directory it returns the dispatcher itself and the `exec` recurses without bound — a fork bomb on every checkout in every repository. Guard it further with `[ "$repo_hook" != "$0" ]`.
 - It must **refuse** to overwrite an existing `core.hooksPath` pointing somewhere else, unless `--force`, and must record the old value so `uninstall-hooks` can restore it.
-- It must embed an **absolute** path to the `cadence` binary, because GUI git clients do not inherit the login shell's `PATH`.
+- It must embed an **absolute** path to the `cadence` binary, because GUI git clients do not inherit the login shell's `PATH`. Take it from `Bundle.main.executablePath`, not `CommandLine.arguments[0]` — invoked through `PATH`, argv[0] is just `cadence`.
 - It must **never** fail a checkout: every invocation ends in `|| true` and the script exits 0 on its own account.
+
+The script templates live in **CadenceKit**, not the CLI, purely so the
+recursion hazard above is covered by tests instead of by review. The CLI
+target is not linked into the test host.
+
+**Never validate this task by running `install-hooks` against your real global
+git config.** Create a scratch repository, point its *repo-local*
+`core.hooksPath` at the generated directory, and drive checkouts there under a
+hard timeout. A recursion bug here does not fail loudly; it hangs `git
+checkout` forever, everywhere.
 
 - [ ] **Step 1: Write the hook commands**
 

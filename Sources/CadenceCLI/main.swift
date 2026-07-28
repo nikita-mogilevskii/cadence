@@ -17,6 +17,9 @@ USAGE
   cadence nudge set <text> [--provider <p>] set the assistant nudge
   cadence sync                              refresh state for this branch
 
+  cadence install-hooks [--force]           install the global git hooks
+  cadence uninstall-hooks                   remove them and restore config
+
 Without <id|branch>, commands act on the branch checked out here.
 """
 
@@ -46,6 +49,8 @@ func dispatch(_ arguments: Arguments) -> Int32 {
     case "note": return NoteCommands.note(arguments)
     case "nudge": return NoteCommands.nudge(arguments)
     case "sync": return TaskCommands.sync(arguments)
+    case "install-hooks": return HookCommands.install(arguments)
+    case "uninstall-hooks": return HookCommands.uninstall(arguments)
     case "help", nil:
         print(usage)
         return 0
