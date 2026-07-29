@@ -6,6 +6,8 @@ public protocol RepoProbing: Sendable {
     func commitCount(branch: String, base: String, in directory: URL) throws -> Int
     func worktreePaths(gitCommonDir: String) throws -> [String]
     func defaultBase(in directory: URL) -> String?
+    /// Recent commit subjects on a branch, newest first. Context for naming.
+    func recentSubjects(branch: String, limit: Int, in directory: URL) throws -> [String]
 }
 
 public enum GitBaseResolver {
@@ -48,6 +50,14 @@ public struct GitRepoProbe: RepoProbing {
     public func commitCount(branch: String, base: String, in directory: URL) throws -> Int {
         let output = try git.run(["rev-list", "--count", branch, "^\(base)"], in: directory)
         return Int(output.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+    }
+
+    public func recentSubjects(branch: String, limit: Int, in directory: URL) throws -> [String] {
+        let output = try git.run(["log", "--max-count=\(limit)", "--format=%s", branch],
+                                 in: directory)
+        return output.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
     }
 
     public func worktreePaths(gitCommonDir: String) throws -> [String] {
