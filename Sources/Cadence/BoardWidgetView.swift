@@ -37,7 +37,13 @@ struct BoardWidgetView: View {
                 Divider()
                 ScratchpadView()
             }
-            .padding(12)
+            .padding(14)
+            // The glass goes on the whole panel, not just the header.
+            // GlassEffectContainer only coordinates blending between glass
+            // elements - it paints nothing itself - and the panel's own
+            // background is clear, so without this the content sits directly on
+            // the wallpaper and is unreadable over anything dark.
+            .glassEffect(.regular, in: .rect(cornerRadius: 16))
         }
         .frame(width: DesktopWidgetController.contentWidth)
         .onAppear { board.reload() }
@@ -62,9 +68,9 @@ struct BoardWidgetView: View {
             .foregroundStyle(.secondary)
             .help("Open the board window")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 12))
+        // No glass of its own: the panel is already glass, and nesting a second
+        // layer inside it muddies both.
     }
 }

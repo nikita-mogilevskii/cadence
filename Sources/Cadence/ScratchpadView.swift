@@ -21,6 +21,14 @@ struct ScratchpadView: View {
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 44, maxHeight: 120)
                 .focused($focused)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                // A transparent editor on glass has no discoverable edge, so
+                // give the field a faint well of its own.
+                .background {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(.primary.opacity(0.06))
+                }
                 .onChange(of: text) { _, newValue in scheduleSave(newValue) }
         }
         .padding(.horizontal, 8)
