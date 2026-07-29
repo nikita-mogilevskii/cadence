@@ -155,7 +155,12 @@ public enum BoardEngine {
                 updated.archivedAt = now
                 updated.archiveReason = "branch gone"
             } else if task.commitCount == 0,
+                      task.prState == .none,
                       now.timeIntervalSince(task.lastSeenAt) > abandonedAge {
+                // A branch carrying any pull request is not "cut and
+                // forgotten", whatever its commit count says. Commits that have
+                // landed on the base read as zero ahead, so without this an
+                // open review would be archived out from under the author.
                 updated.archivedAt = now
                 updated.archiveReason = "abandoned"
             }
