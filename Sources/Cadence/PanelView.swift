@@ -120,13 +120,22 @@ struct FooterView: View {
                 .controlSize(.small)
             }
 
-            Button("Open board...") {
-                openWindow(id: BoardWindowView.windowID)
-                // LSUIElement apps do not come forward on their own.
-                NSApp.activate()
+            HStack(spacing: 10) {
+                Button("Open board...") {
+                    openWindow(id: BoardWindowView.windowID)
+                    // LSUIElement apps do not come forward on their own.
+                    NSApp.activate()
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+
+                Button("Set up...") {
+                    openWindow(id: SetupView.windowID)
+                    NSApp.activate()
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
             }
-            .buttonStyle(.plain)
-            .font(.caption)
 
             HStack {
                 Toggle("Launch at login", isOn: $launchAtLogin)

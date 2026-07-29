@@ -19,9 +19,10 @@ USAGE
   cadence task autoname                     name tasks the agents missed
   cadence sync                              refresh state for this branch
 
+  cadence setup [--fix]                     show setup state, or do it
   cadence install-hooks [--force]           install the global git hooks
   cadence uninstall-hooks                   remove them and restore config
-  cadence install-agent-hooks               how to make agents name tasks
+  cadence install-agent-hooks               the Claude Code hook snippet
 
 Without <id|branch>, commands act on the branch checked out here.
 """
@@ -58,6 +59,7 @@ func dispatch(_ arguments: Arguments) -> Int32 {
         }
         return NoteCommands.nudge(arguments)
     case "sync": return TaskCommands.sync(arguments)
+    case "setup": return HookCommands.setup(arguments)
     case "install-hooks": return HookCommands.install(arguments)
     case "uninstall-hooks": return HookCommands.uninstall(arguments)
     case "install-agent-hooks": return HookCommands.installAgentHooks(arguments)

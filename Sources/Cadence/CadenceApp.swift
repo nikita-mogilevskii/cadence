@@ -34,5 +34,10 @@ struct CadenceApp: App {
                 .environmentObject(board)
         }
         .defaultSize(width: 520, height: 560)
+
+        Window("Set Up Cadence", id: SetupView.windowID) {
+            SetupView()
+        }
+        .windowResizability(.contentSize)
     }
 }

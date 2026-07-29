@@ -11,6 +11,7 @@ struct BoardWidgetView: View {
     /// widget, a minute apart - the shortest unit any row displays.
     @State private var now = Date()
     @State private var isThinking = false
+    @State private var setupStatus = SetupStatus.none
     private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -28,7 +29,10 @@ struct BoardWidgetView: View {
                          in: .rect(cornerRadius: BoardTheme.panelCorner))
         }
         .frame(width: DesktopWidgetController.contentWidth)
-        .onAppear { board.reload() }
+        .onAppear {
+            board.reload()
+            refreshSetupStatus()
+        }
         .onReceive(clock) { now = $0 }
     }
 
@@ -71,17 +75,43 @@ struct BoardWidgetView: View {
     }
 
     /// An empty screen is an invitation to act, so it says what fills it.
+    ///
+    /// Two different empty states, because they call for different things.
+    /// Never set up means nothing will ever arrive, and the answer is a button.
+    /// Set up but quiet means the board is working and you have shipped
+    /// everything, which needs no help at all.
+    @ViewBuilder
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Nothing in flight")
-                .font(BoardTheme.bodyText)
-                .foregroundStyle(.secondary)
-            Text("Branches you check out show up here.")
-                .font(BoardTheme.taskDetail)
-                .foregroundStyle(.tertiary)
+        if setupStatus.isUsable {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Nothing in flight")
+                    .font(BoardTheme.bodyText)
+                    .foregroundStyle(.secondary)
+                Text("Branches you check out show up here.")
+                    .font(BoardTheme.taskDetail)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, BoardTheme.rowPaddingH)
+            .padding(.vertical, 4)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Not connected yet")
+                    .font(BoardTheme.bodyText)
+                    .foregroundStyle(.secondary)
+                Text("Cadence needs a couple of minutes of setup before branches start appearing here.")
+                    .font(BoardTheme.taskDetail)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Set up Cadence") {
+                    openWindow(id: SetupView.windowID)
+                    NSApp.activate()
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal, BoardTheme.rowPaddingH)
+            .padding(.vertical, 4)
         }
-        .padding(.horizontal, BoardTheme.rowPaddingH)
-        .padding(.vertical, 4)
     }
 
     private var assistant: some View {
@@ -108,6 +138,18 @@ struct BoardWidgetView: View {
         }
         .padding(.horizontal, BoardTheme.rowPaddingH)
         .animation(.easeOut(duration: 0.15), value: isThinking)
+    }
+
+    /// Reads git config, so off the main thread. Only consulted when the board
+    /// is empty, which is the only time the answer changes anything.
+    private func refreshSetupStatus() {
+        guard board.visibleTasks.isEmpty else { return }
+        let cli = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Helpers/cadence").path
+        Task.detached(priority: .utility) {
+            let found = SetupService().status(binaryPath: cli)
+            await MainActor.run { setupStatus = found }
+        }
     }
 
     /// Subprocess and network work, so off the main thread. The board is

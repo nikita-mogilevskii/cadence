@@ -1,20 +1,16 @@
 import Foundation
 import CadenceKit
 
+/// Thin wrappers over SetupService. The app's setup panel calls the same code,
+/// so the two surfaces cannot disagree about what "installed" means.
 enum HookCommands {
-
-    static let hooksDirectory = URL(fileURLWithPath: NSHomeDirectory())
-        .appendingPathComponent(".cadence/githooks")
-    /// Where the previous core.hooksPath is stashed so uninstall can restore it.
-    private static let backupKey = "cadence.previousHooksPath"
 
     /// Absolute path to this binary.
     ///
     /// Not CommandLine.arguments[0]: when invoked through PATH that is just
     /// "cadence", and a hook resolving it against its own working directory
-    /// would get a path that does not exist. Bundle.main reports where the
-    /// running executable actually lives.
-    private static var binaryPath: String {
+    /// would get a path that does not exist.
+    static var binaryPath: String {
         if let path = Bundle.main.executablePath, path.hasPrefix("/") { return path }
         let argument0 = CommandLine.arguments[0]
         if argument0.hasPrefix("/") { return argument0 }
@@ -23,113 +19,115 @@ enum HookCommands {
     }
 
     static func install(_ arguments: Arguments) -> Int32 {
-        let git = GitCLI()
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        let binary = binaryPath
-
-        let existing = try? git.run(["config", "--global", "--get", "core.hooksPath"], in: home)
-        let existingPath = existing?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-        if !existingPath.isEmpty, existingPath != hooksDirectory.path, !arguments.flag("force") {
+        do {
+            try SetupService().installHooks(binaryPath: binaryPath,
+                                            force: arguments.flag("force"))
+        } catch SetupService.SetupError.hooksPathTakenBy(let existing) {
             printError("""
-                core.hooksPath is already set to \(existingPath).
-                Re-run with --force to replace it; the current value will be saved \
-                to git config \(backupKey) and restored by `cadence uninstall-hooks`.
+                core.hooksPath is already set to \(existing).
+                Re-run with --force to replace it; the current value is saved and \
+                restored by `cadence uninstall-hooks`.
                 """)
             return 1
-        }
-
-        do {
-            try FileManager.default.createDirectory(at: hooksDirectory,
-                                                    withIntermediateDirectories: true)
-            for name in HookScripts.names {
-                guard let script = HookScripts.script(for: name, binary: binary) else { continue }
-                let url = hooksDirectory.appendingPathComponent(name)
-                try Data(script.utf8).write(to: url, options: .atomic)
-                try FileManager.default.setAttributes([.posixPermissions: 0o755],
-                                                      ofItemAtPath: url.path)
-            }
-            if !existingPath.isEmpty, existingPath != hooksDirectory.path {
-                _ = try git.run(["config", "--global", backupKey, existingPath], in: home)
-            }
-            _ = try git.run(["config", "--global", "core.hooksPath", hooksDirectory.path], in: home)
         } catch {
             printError("could not install hooks: \(error)")
             return 1
         }
-
         print("""
-            Installed hooks in \(hooksDirectory.path)
+            Installed hooks in \(SetupService.hooksDirectory.path)
             core.hooksPath now points there. Repo-local hooks still run.
-            Binary: \(binary)
-            """)
-        return 0
-    }
-
-    /// Prints what to add to make agents name their own tasks.
-    ///
-    /// Deliberately does not edit Claude Code's settings.json. That file is
-    /// hand-maintained, often already full of hooks, and silently rewriting
-    /// someone's agent configuration is not a thing a board widget should do.
-    static func installAgentHooks(_ arguments: Arguments) -> Int32 {
-        let binary = binaryPath
-        let rulePath = Bundle.main.bundleURL
-            .deletingLastPathComponent()
-            .appendingPathComponent("agents/devin-rule.md").path
-
-        print("""
-            Claude Code
-            -----------
-            Add this to the PostToolUse array in ~/.claude/settings.json:
-
-              {
-                "matcher": "Bash",
-                "hooks": [
-                  { "type": "command", "command": "\(binary) agent-hook claude-post-bash" }
-                ]
-              }
-
-            It fires after every Bash call, checks whether the command created a
-            branch, and only then asks the model to name the task.
-
-            Devin
-            -----
-            Devin has no hooks, only rules. Copy the rule into your Devin rules
-            directory:
-
-              devin rules            # shows where rules live
-              cp \(rulePath) <that directory>/
-
-            Backstop
-            --------
-            Anything still unnamed after ten minutes is named by the app, or by:
-
-              cadence task autoname
+            Binary: \(binaryPath)
             """)
         return 0
     }
 
     static func uninstall(_ arguments: Arguments) -> Int32 {
-        let git = GitCLI()
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-
-        let current = (try? git.run(["config", "--global", "--get", "core.hooksPath"], in: home))?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard current == hooksDirectory.path else {
+        let service = SetupService()
+        guard service.hooksInstalled() else {
             printError("core.hooksPath is not managed by Cadence; nothing to do")
             return 0
         }
-
-        let previous = (try? git.run(["config", "--global", "--get", backupKey], in: home))?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if previous.isEmpty {
-            _ = try? git.run(["config", "--global", "--unset", "core.hooksPath"], in: home)
-        } else {
-            _ = try? git.run(["config", "--global", "core.hooksPath", previous], in: home)
-            _ = try? git.run(["config", "--global", "--unset", backupKey], in: home)
+        do {
+            try service.uninstallHooks()
+        } catch {
+            printError("could not remove hooks: \(error)")
+            return 1
         }
-        try? FileManager.default.removeItem(at: hooksDirectory)
-        print("Removed Cadence hooks\(previous.isEmpty ? "" : "; restored core.hooksPath to \(previous)")")
+        print("Removed Cadence hooks")
+        return 0
+    }
+
+    /// `cadence setup` - the same checklist the app shows, for the terminal.
+    static func setup(_ arguments: Arguments) -> Int32 {
+        let service = SetupService()
+        let status = service.status(binaryPath: binaryPath)
+
+        if arguments.flag("fix") {
+            return applyFixes(service: service, status: status)
+        }
+
+        print(status.summary)
+        print("")
+        for step in SetupStep.allCases {
+            let mark = status.isDone(step) ? "[x]" : "[ ]"
+            let optional = step.isRequired ? "" : "  (optional)"
+            print("\(mark) \(step.title)\(optional)")
+            print("    \(step.detail)")
+        }
+        print("")
+        if status.isComplete {
+            print("Nothing left to do.")
+        } else {
+            print("Run `cadence setup --fix` to do what can be done automatically,")
+            print("or open the app and use Set up... in the menu bar panel.")
+        }
+        return 0
+    }
+
+    private static func applyFixes(service: SetupService, status: SetupStatus) -> Int32 {
+        var failed = false
+        for step in SetupStep.allCases where !status.isDone(step) {
+            do {
+                switch step {
+                case .cli: try service.link(binaryPath: binaryPath)
+                case .gitHooks: try service.installHooks(binaryPath: binaryPath)
+                case .agentRule: try service.installAgentRule()
+                case .assistant:
+                    // Nothing to install on someone's behalf.
+                    print("- \(step.title): install claude or devin yourself")
+                    continue
+                }
+                print("- \(step.title): done")
+            } catch {
+                print("- \(step.title): \(error)")
+                failed = true
+            }
+        }
+        let after = service.status(binaryPath: binaryPath)
+        print("")
+        print(after.summary)
+        return failed ? 1 : 0
+    }
+
+    /// Prints what cannot be automated: the Claude Code hook snippet.
+    static func installAgentHooks(_ arguments: Arguments) -> Int32 {
+        print("""
+            The naming rule can be installed for you:
+
+              cadence setup --fix
+
+            It appends one line to ~/.claude/CLAUDE.md, which Devin reads as an
+            always-on rule and Claude Code reads as global instructions.
+
+            The Claude Code hook cannot be installed for you, because
+            settings.json is yours. Add this to its PostToolUse array:
+
+            \(SetupService.claudeHookSnippet(binaryPath: binaryPath))
+
+            The hook fires the moment a branch is created, where the rule relies
+            on the model remembering mid-task. Worth having as well as the rule,
+            not instead of it.
+            """)
         return 0
     }
 }
