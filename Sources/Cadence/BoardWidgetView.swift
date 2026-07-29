@@ -14,63 +14,88 @@ struct BoardWidgetView: View {
 
     var body: some View {
         GlassEffectContainer(spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                header
-
-                if board.visibleTasks.isEmpty {
-                    Text("No branches in flight.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                } else {
-                    VStack(alignment: .leading, spacing: 1) {
-                        ForEach(board.visibleTasks) { task in
-                            TaskRowView(task: task, now: now)
-                        }
-                    }
-                }
-
-                Divider()
-                NudgeView()
-
-                Divider()
-                ScratchpadView()
+            VStack(alignment: .leading, spacing: BoardTheme.sectionGap) {
+                tasks
+                assistant
+                notes
             }
-            .padding(14)
-            // The glass goes on the whole panel, not just the header.
-            // GlassEffectContainer only coordinates blending between glass
-            // elements - it paints nothing itself - and the panel's own
-            // background is clear, so without this the content sits directly on
-            // the wallpaper and is unreadable over anything dark.
-            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+            .padding(BoardTheme.panelPadding)
+            // The glass backs the whole panel. GlassEffectContainer coordinates
+            // blending between glass elements but paints nothing itself, and the
+            // window's own background is clear.
+            .glassEffect(.regular,
+                         in: .rect(cornerRadius: BoardTheme.panelCorner))
         }
         .frame(width: DesktopWidgetController.contentWidth)
         .onAppear { board.reload() }
         .onReceive(clock) { now = $0 }
     }
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("In flight")
-                .font(.subheadline.weight(.semibold))
-            Spacer()
-            Text("\(board.visibleTasks.count)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button {
-                openWindow(id: BoardWindowView.windowID)
-                NSApp.activate()
-            } label: {
-                Image(systemName: "square.on.square")
+    // MARK: Sections
+
+    private var tasks: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Eyebrow(text: "In flight")
+                Spacer()
+                Text("\(board.visibleTasks.count)")
+                    .font(.system(size: 10, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.tertiary)
+                Button {
+                    openWindow(id: BoardWindowView.windowID)
+                    NSApp.activate()
+                } label: {
+                    Image(systemName: "macwindow")
+                }
+                .buttonStyle(.plain)
+                .imageScale(.small)
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .help("Open the board window")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Open the board window")
+            .padding(.horizontal, BoardTheme.rowPaddingH)
+
+            if board.visibleTasks.isEmpty {
+                emptyState
+            } else {
+                VStack(alignment: .leading, spacing: BoardTheme.rowGap) {
+                    ForEach(board.visibleTasks) { task in
+                        TaskRowView(task: task, now: now)
+                    }
+                }
+                .animation(.smooth(duration: 0.22), value: board.visibleTasks.map(\.id))
+            }
         }
-        .padding(.horizontal, 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // No glass of its own: the panel is already glass, and nesting a second
-        // layer inside it muddies both.
+    }
+
+    /// An empty screen is an invitation to act, so it says what fills it.
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Nothing in flight")
+                .font(BoardTheme.bodyText)
+                .foregroundStyle(.secondary)
+            Text("Branches you check out show up here.")
+                .font(BoardTheme.taskDetail)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, BoardTheme.rowPaddingH)
+        .padding(.vertical, 4)
+    }
+
+    private var assistant: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Eyebrow(text: "Assistant")
+            NudgeView()
+        }
+        .padding(.horizontal, BoardTheme.rowPaddingH)
+    }
+
+    private var notes: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Eyebrow(text: "Notes")
+            ScratchpadView()
+        }
+        .padding(.horizontal, BoardTheme.rowPaddingH)
     }
 }
