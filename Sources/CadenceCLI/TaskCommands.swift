@@ -42,13 +42,21 @@ enum TaskCommands {
         return 0
     }
 
-    /// `cadence sync` - called by the pre-push hook.
+    /// `cadence sync` - called by the pre-push hook, and by hand.
     ///
-    /// In Phase 1 this only refreshes the task's lastSeenAt and repoPath. Phase 3
-    /// gives it the `gh` poll. It exists now so the installed hook script never
-    /// has to be rewritten: hooks on disk outlive the release that wrote them.
+    /// Registers the current branch, then polls pull request state for the
+    /// whole board. gh being missing or unauthenticated is reported and is
+    /// never an error the hook surfaces.
     static func sync(_ arguments: Arguments) -> Int32 {
-        track(arguments)
+        let quiet = arguments.flag("quiet")
+        _ = track(arguments)
+
+        let probed = PRWatcher().syncOnce()
+        if !probed, !quiet {
+            printError("could not reach gh; pull request state left unchanged")
+        }
+        if !quiet { _ = list(arguments) }
+        return 0
     }
 
     /// Resolves a task in priority order: explicit --branch, then a positional

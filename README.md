@@ -140,9 +140,21 @@ hooks then quietly do nothing, and checkouts are unaffected. Re-run
 
 The desktop widget and the board window are live. Turn the widget on from the
 menu bar panel, and choose whether it sits behind your windows or on top of
-them. PR state and the assistant nudge are not wired up yet, so nothing
-auto-archives — clear finished work with `cadence task rm`, or from the board
-window.
+them.
+
+Pull request state is polled every three minutes, and on every push. A task
+shows a `draft` badge while its pull request is a draft, and leaves the board
+once that pull request is ready for review or merged. Renamed branches, deleted
+branches, deleted repositories, and branches cut but never committed to are
+archived automatically — `post-checkout` cannot see any of those, so the poll
+reconciles against what git actually has.
+
+`gh` must be installed and authenticated for pull request state. Without it the
+board still tracks branches, and nothing archives on its own: absent data never
+removes work. One unreachable repository never affects the others.
+
+The assistant nudge is not generated yet; it shows whatever `cadence nudge set`
+last wrote.
 
 ## License
 
