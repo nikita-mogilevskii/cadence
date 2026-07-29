@@ -91,6 +91,15 @@ struct SetupView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                // Steps we cannot do for you say what to run instead of
+                // offering a button that would not work.
+                if !done, let hint = step.manualHint {
+                    Text(hint)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.tertiary)
+                        .textSelection(.enabled)
+                        .padding(.top, 1)
+                }
             }
 
             Spacer(minLength: 8)
@@ -98,10 +107,17 @@ struct SetupView: View {
             if working == step {
                 ProgressView().controlSize(.small)
             } else if !done {
-                Button(step.actionTitle) { perform(step) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(step == .assistant)
+                // Prominent only for what we can actually do; the others are a
+                // quieter "check again" once you have installed the tool.
+                if step.isSelfServe {
+                    Button(step.actionTitle) { perform(step) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                } else {
+                    Button(step.actionTitle) { perform(step) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -151,7 +167,10 @@ struct SetupView: View {
                 case .cli: try service.link(binaryPath: cli)
                 case .gitHooks: try service.installHooks(binaryPath: cli)
                 case .agentRule: try service.installAgentRule()
-                case .assistant: break
+                case .pullRequests, .assistant:
+                    // Nothing to install on someone's behalf; the button just
+                    // re-checks after they have installed the tool themselves.
+                    break
                 }
             } catch let error as SetupService.SetupError {
                 failure = message(for: error)

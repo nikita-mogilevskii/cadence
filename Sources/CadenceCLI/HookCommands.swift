@@ -92,9 +92,9 @@ enum HookCommands {
                 case .cli: try service.link(binaryPath: binaryPath)
                 case .gitHooks: try service.installHooks(binaryPath: binaryPath)
                 case .agentRule: try service.installAgentRule()
-                case .assistant:
+                case .pullRequests, .assistant:
                     // Nothing to install on someone's behalf.
-                    print("- \(step.title): install claude or devin yourself")
+                    print("- \(step.title): \(step.manualHint ?? "install it yourself")")
                     continue
                 }
                 print("- \(step.title): done")

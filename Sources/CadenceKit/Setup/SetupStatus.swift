@@ -12,6 +12,8 @@ public enum SetupStep: String, CaseIterable, Sendable {
     case gitHooks
     /// The naming instruction is in the global agent instructions.
     case agentRule
+    /// gh is installed, so pull request state can be read.
+    case pullRequests
     /// claude or devin is installed, so the assistant can answer.
     case assistant
 
@@ -20,6 +22,7 @@ public enum SetupStep: String, CaseIterable, Sendable {
         case .cli: return "Command line tool"
         case .gitHooks: return "Git hooks"
         case .agentRule: return "Agent naming"
+        case .pullRequests: return "Pull request state"
         case .assistant: return "Assistant"
         }
     }
@@ -28,11 +31,13 @@ public enum SetupStep: String, CaseIterable, Sendable {
     public var detail: String {
         switch self {
         case .cli:
-            return "Puts cadence on your PATH so hooks and agents can reach it."
+            return "Puts cadence on your PATH, which is how agents reach it."
         case .gitHooks:
             return "Every branch you check out appears on the board, in any repository."
         case .agentRule:
             return "Claude and Devin name their own branches in two or three words."
+        case .pullRequests:
+            return "Finished work leaves the board on its own. Needs the gh command."
         case .assistant:
             return "A daily read on what you have forgotten, from claude or devin."
         }
@@ -42,7 +47,7 @@ public enum SetupStep: String, CaseIterable, Sendable {
     public var isRequired: Bool {
         switch self {
         case .cli, .gitHooks: return true
-        case .agentRule, .assistant: return false
+        case .agentRule, .pullRequests, .assistant: return false
         }
     }
 
@@ -51,7 +56,25 @@ public enum SetupStep: String, CaseIterable, Sendable {
         case .cli: return "Link it"
         case .gitHooks: return "Install"
         case .agentRule: return "Add rule"
-        case .assistant: return "Find again"
+        case .pullRequests, .assistant: return "Check again"
+        }
+    }
+
+    /// Steps Cadence cannot do on the user's behalf - they need a tool
+    /// installed that is not ours to install.
+    public var isSelfServe: Bool {
+        switch self {
+        case .cli, .gitHooks, .agentRule: return true
+        case .pullRequests, .assistant: return false
+        }
+    }
+
+    /// Shown when the step cannot be automated.
+    public var manualHint: String? {
+        switch self {
+        case .pullRequests: return "brew install gh, then gh auth login"
+        case .assistant: return "Install Claude Code or the Devin CLI"
+        default: return nil
         }
     }
 }
@@ -87,7 +110,10 @@ public struct SetupStatus: Equatable, Sendable {
     /// Headline for the setup surface. States the situation, never apologises.
     public var summary: String {
         if isComplete { return "Cadence is set up." }
-        if isUsable { return "Ready. Two optional steps left." }
+        if isUsable {
+            let left = SetupStep.allCases.filter { !completed.contains($0) }.count
+            return "Ready. \(left) optional step\(left == 1 ? "" : "s") left."
+        }
         return "Two minutes to set up."
     }
 

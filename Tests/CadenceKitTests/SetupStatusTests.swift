@@ -43,10 +43,21 @@ struct SetupStatusTests {
 
     @Test func theSummaryReflectsTheStage() {
         #expect(SetupStatus.none.summary == "Two minutes to set up.")
-        #expect(SetupStatus(completed: [.cli, .gitHooks]).summary
-                == "Ready. Two optional steps left.")
         #expect(SetupStatus(completed: Set(SetupStep.allCases)).summary
                 == "Cadence is set up.")
+    }
+
+    @Test func theSummaryCountsTheOptionalStepsThatRemain() {
+        // Counted, not hardcoded: adding a step must not silently make the
+        // headline lie.
+        let optional = SetupStep.allCases.filter { !$0.isRequired }
+        let required = Set(SetupStep.allCases.filter(\.isRequired))
+        #expect(SetupStatus(completed: required).summary
+                == "Ready. \(optional.count) optional steps left.")
+
+        var allButOne = Set(SetupStep.allCases)
+        allButOne.remove(optional[0])
+        #expect(SetupStatus(completed: allButOne).summary == "Ready. 1 optional step left.")
     }
 
     @Test func everyStepExplainsWhatItBuys() {

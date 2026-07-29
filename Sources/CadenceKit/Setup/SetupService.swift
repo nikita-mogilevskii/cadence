@@ -42,6 +42,7 @@ public final class SetupService {
         if isLinked(binaryPath: binaryPath) { done.insert(.cli) }
         if hooksInstalled() { done.insert(.gitHooks) }
         if agentRuleInstalled() { done.insert(.agentRule) }
+        if pullRequestToolInstalled() { done.insert(.pullRequests) }
         if ToolLocator.resolve("claude") != nil || ToolLocator.resolve("devin") != nil {
             done.insert(.assistant)
         }
@@ -50,13 +51,81 @@ public final class SetupService {
 
     /// Whether hooks and agents can reach a working `cadence`.
     ///
-    /// Reachability, not identity. Requiring the link to point at *this* binary
+    /// Reachability, not identity: requiring the link to point at *this* binary
     /// would report "not linked" whenever a debug build asks, and would nag
-    /// about a perfectly good install in /Applications. A dangling link still
-    /// fails, because isExecutableFile follows the link.
+    /// about a perfectly good install in /Applications.
+    ///
+    /// Being on disk is not enough. ~/.local/bin is NOT on the default macOS
+    /// PATH - something has to put it there. Without that, `cadence task name`
+    /// fails for every agent with "command not found" while the git hooks keep
+    /// working from their absolute path, so the board fills up and nothing ever
+    /// gets named. Reporting that as done would be a lie.
     public func isLinked(binaryPath: String? = nil) -> Bool {
-        if FileManager.default.isExecutableFile(atPath: Self.linkURL.path) { return true }
-        return ToolLocator.resolve("cadence") != nil
+        guard FileManager.default.isExecutableFile(atPath: Self.linkURL.path)
+                || ToolLocator.resolve("cadence") != nil else { return false }
+        return isOnLoginShellPath()
+    }
+
+    /// Whether a login shell can find `cadence` - which is the environment
+    /// agents actually run commands in.
+    public func isOnLoginShellPath() -> Bool {
+        ToolLocator.loginShellLookup("cadence") != nil
+    }
+
+    /// The shell profile to extend, based on the user's login shell.
+    public static var shellProfileURL: URL {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        if shell.hasSuffix("bash") {
+            let bashProfile = home.appendingPathComponent(".bash_profile")
+            return FileManager.default.fileExists(atPath: bashProfile.path)
+                ? bashProfile
+                : home.appendingPathComponent(".bashrc")
+        }
+        return home.appendingPathComponent(".zshrc")
+    }
+
+    static let pathLineMarker = "# added by Cadence"
+
+    /// Puts the link directory on PATH by appending one line to the profile.
+    ///
+    /// Appends, never rewrites, and only when the profile does not already put
+    /// that directory on PATH. Matching on our own marker alone is not enough:
+    /// most people who have this directory on PATH got it from some other
+    /// installer, and keying off the marker appends a duplicate to a profile
+    /// that was already correct.
+    public func addLinkDirectoryToPath() throws {
+        let url = Self.shellProfileURL
+        let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        guard !profileAlreadyExportsLinkDirectory(existing) else { return }
+        guard !isOnLoginShellPath() else { return }
+
+        let directory = Self.linkURL.deletingLastPathComponent().path
+            .replacingOccurrences(of: NSHomeDirectory(), with: "$HOME")
+        let separator = existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n"
+        let line = "\(separator)\n\(Self.pathLineMarker)\nexport PATH=\"\(directory):$PATH\"\n"
+        do {
+            try (existing + line).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            throw SetupError.couldNotWrite(url.path)
+        }
+    }
+
+    /// Whether an uncommented line in the profile already exports the link
+    /// directory, however it was written.
+    func profileAlreadyExportsLinkDirectory(_ profile: String) -> Bool {
+        let literal = Self.linkURL.deletingLastPathComponent().path
+        let tilde = literal.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        let dollar = literal.replacingOccurrences(of: NSHomeDirectory(), with: "$HOME")
+        return profile.split(separator: "\n").contains { rawLine in
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.hasPrefix("#"), line.contains("PATH") else { return false }
+            return line.contains(literal) || line.contains(tilde) || line.contains(dollar)
+        }
+    }
+
+    public func pullRequestToolInstalled() -> Bool {
+        ToolLocator.resolve("gh") != nil
     }
 
     public func hooksInstalled() -> Bool {
@@ -102,6 +171,8 @@ public final class SetupService {
         } catch {
             throw SetupError.couldNotWrite(link.path)
         }
+        // Linking alone is not enough on a fresh machine, so finish the job.
+        try addLinkDirectoryToPath()
     }
 
     /// Writes the dispatchers and points core.hooksPath at them.
