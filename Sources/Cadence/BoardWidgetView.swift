@@ -2,6 +2,14 @@ import SwiftUI
 import Combine
 import CadenceKit
 
+/// Carries the widget's intrinsic content height out to the panel controller.
+struct ContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct BoardWidgetView: View {
     @EnvironmentObject private var board: BoardStore
     @EnvironmentObject private var widget: DesktopWidgetController
@@ -15,20 +23,38 @@ struct BoardWidgetView: View {
     private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        GlassEffectContainer(spacing: 12) {
-            VStack(alignment: .leading, spacing: BoardTheme.sectionGap) {
-                tasks
-                assistant
-                notes
+        ScrollView(.vertical) {
+            GlassEffectContainer(spacing: 12) {
+                VStack(alignment: .leading, spacing: BoardTheme.sectionGap) {
+                    tasks
+                    assistant
+                    notes
+                }
+                .padding(BoardTheme.panelPadding)
+                // The glass backs the whole panel. GlassEffectContainer
+                // coordinates blending between glass elements but paints nothing
+                // itself, and the window's own background is clear.
+                .glassEffect(.regular,
+                             in: .rect(cornerRadius: BoardTheme.panelCorner))
+                // Measure the content's own height and hand it to the
+                // controller, which sizes the panel. The measurement is taken
+                // inside the ScrollView, where vertical space is unbounded, so
+                // it reflects the content alone and not the panel we are about
+                // to resize - which is what keeps this from feeding itself.
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: ContentHeightKey.self,
+                                               value: proxy.size.height)
+                    }
+                }
             }
-            .padding(BoardTheme.panelPadding)
-            // The glass backs the whole panel. GlassEffectContainer coordinates
-            // blending between glass elements but paints nothing itself, and the
-            // window's own background is clear.
-            .glassEffect(.regular,
-                         in: .rect(cornerRadius: BoardTheme.panelCorner))
         }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
         .frame(width: DesktopWidgetController.contentWidth)
+        .onPreferenceChange(ContentHeightKey.self) { height in
+            widget.contentHeightChanged(height)
+        }
         .onAppear {
             board.reload()
             refreshSetupStatus()

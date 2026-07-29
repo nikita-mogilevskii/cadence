@@ -48,8 +48,15 @@ extension WidgetLevel {
 final class DesktopWidgetController: ObservableObject {
 
     static let contentWidth: CGFloat = 300
+    /// Beyond this the content scrolls. A widget that grows without limit as
+    /// branches pile up stops being a glance surface.
+    static let maxContentHeight: CGFloat = 560
 
     @Published private(set) var isVisible = false
+
+    /// Last height actually applied to the panel, used to break the resize
+    /// feedback loop. See contentHeightChanged.
+    private var appliedHeight: CGFloat = 0
 
     let settingsStore: WidgetSettingsStore
 
@@ -99,14 +106,41 @@ final class DesktopWidgetController: ObservableObject {
         panel?.level = level.windowLevel
     }
 
+    /// Resizes the panel to fit its content, once per genuine change.
+    ///
+    /// The panel is NOT auto-sized by NSHostingController. `sizingOptions =
+    /// [.preferredContentSize]` looks like the right answer and crashes the app:
+    /// resizing the panel sets the hosting view's frame, AppKit fires a
+    /// constraint update, SwiftUI recomputes geometry and reports a new
+    /// preferred size, which resizes the panel again. With wrapping text -
+    /// where height depends on width - that never converges, and the main
+    /// thread dies of stack exhaustion.
+    ///
+    /// Two guards break it. The epsilon check drops the measurement that comes
+    /// straight back from our own resize, and the async hop keeps the resize
+    /// out of the layout pass that produced the measurement.
+    func contentHeightChanged(_ height: CGFloat) {
+        guard panel != nil, height > 0 else { return }
+        let target = min(height, Self.maxContentHeight)
+        guard abs(target - appliedHeight) > 0.5 else { return }
+        appliedHeight = target
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let panel else { return }
+            // Keep the top edge still: a widget pinned near the top of the
+            // screen should grow downward, not crawl up the display.
+            let top = panel.frame.maxY
+            panel.setContentSize(NSSize(width: Self.contentWidth, height: target))
+            panel.setFrameOrigin(NSPoint(x: panel.frame.origin.x, y: top - panel.frame.height))
+        }
+    }
+
     private func makePanel(board: BoardStore) -> DesktopWidgetPanel {
         let hosting = NSHostingController(
             rootView: BoardWidgetView()
                 .environmentObject(board)
                 .environmentObject(self)
         )
-        // Let SwiftUI drive the panel's height as rows come and go.
-        hosting.sizingOptions = [.preferredContentSize]
+        // Deliberately no sizingOptions - see contentHeightChanged.
 
         let panel = DesktopWidgetPanel(
             contentRect: NSRect(x: 0, y: 0, width: Self.contentWidth, height: 200))
