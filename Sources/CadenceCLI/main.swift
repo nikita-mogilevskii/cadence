@@ -15,10 +15,13 @@ USAGE
   cadence note append <text>                add a scratchpad line
 
   cadence nudge set <text> [--provider <p>] set the assistant nudge
+  cadence nudge refresh                     ask the assistant now
+  cadence task autoname                     name tasks the agents missed
   cadence sync                              refresh state for this branch
 
   cadence install-hooks [--force]           install the global git hooks
   cadence uninstall-hooks                   remove them and restore config
+  cadence install-agent-hooks               how to make agents name tasks
 
 Without <id|branch>, commands act on the branch checked out here.
 """
@@ -34,6 +37,7 @@ func dispatchTask(_ arguments: Arguments) -> Int32 {
     case "list": return TaskCommands.list(arguments)
     case "rm": return TaskCommands.remove(arguments)
     case "pin": return TaskCommands.pin(arguments)
+    case "autoname": return AssistCommands.autoname(arguments)
     case let unknown?:
         printError("unknown task command '\(unknown)'")
         return 2
@@ -47,10 +51,17 @@ func dispatch(_ arguments: Arguments) -> Int32 {
     switch arguments.positionals.first {
     case "task": return dispatchTask(arguments)
     case "note": return NoteCommands.note(arguments)
-    case "nudge": return NoteCommands.nudge(arguments)
+    case "nudge":
+        // `nudge refresh` generates; `nudge set` writes a literal.
+        if arguments.positionals.count > 1, arguments.positionals[1] == "refresh" {
+            return AssistCommands.refresh(arguments)
+        }
+        return NoteCommands.nudge(arguments)
     case "sync": return TaskCommands.sync(arguments)
     case "install-hooks": return HookCommands.install(arguments)
     case "uninstall-hooks": return HookCommands.uninstall(arguments)
+    case "install-agent-hooks": return HookCommands.installAgentHooks(arguments)
+    case "agent-hook": return AgentHookCommand.claudePostBash(arguments)
     case "help", nil:
         print(usage)
         return 0

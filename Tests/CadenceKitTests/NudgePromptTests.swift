@@ -87,6 +87,19 @@ struct NudgePromptTests {
                 == "Did you push? Yes you did!")
     }
 
+    @Test func aFullStopInsideAFilenameIsNotASentenceEnd() {
+        // Caught live: real output said "uncommitted work sits in
+        // BoardWidgetView.swift" and came back as "BoardWidgetView. swift".
+        let raw = "Work sits in BoardWidgetView.swift and CadenceApp.swift. Open a PR. Third."
+        #expect(NudgePrompt.sanitize(raw)
+                == "Work sits in BoardWidgetView.swift and CadenceApp.swift. Open a PR.")
+    }
+
+    @Test func aDecimalNumberIsNotASentenceEnd() {
+        #expect(NudgePrompt.sanitize("Version 1.2 shipped. Next up is 3.4. Then more.")
+                == "Version 1.2 shipped. Next up is 3.4.")
+    }
+
     @Test func whitespaceAndNewlinesCollapse() {
         #expect(NudgePrompt.sanitize("One   thing.\n\nTwo   things.") == "One thing. Two things.")
     }
@@ -101,6 +114,12 @@ struct NudgePromptTests {
         let cleaned = NudgePrompt.sanitize(long)
         #expect((cleaned?.count ?? 0) <= NudgePrompt.maxCharacters)
         #expect(cleaned?.hasSuffix(" ") == false)
+        // Marked, so a trimmed sentence does not read as a broken one.
+        #expect(cleaned?.hasSuffix("\u{2026}") == true)
+    }
+
+    @Test func outputThatFitsIsNotMarkedAsTruncated() {
+        #expect(NudgePrompt.sanitize("Short enough.")?.hasSuffix("\u{2026}") == false)
     }
 
     // MARK: naming

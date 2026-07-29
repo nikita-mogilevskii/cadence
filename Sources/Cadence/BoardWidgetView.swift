@@ -10,6 +10,7 @@ struct BoardWidgetView: View {
     /// Ages are relative, so the rows need a clock. One timer for the whole
     /// widget, a minute apart - the shortest unit any row displays.
     @State private var now = Date()
+    @State private var isThinking = false
     private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -85,10 +86,40 @@ struct BoardWidgetView: View {
 
     private var assistant: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Eyebrow(text: "Assistant")
+            HStack(spacing: 6) {
+                Eyebrow(text: "Assistant")
+                Spacer()
+                if isThinking {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.7)
+                } else {
+                    Button { askAssistant() } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.plain)
+                    .imageScale(.small)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .help("Ask the assistant now")
+                }
+            }
             NudgeView()
         }
         .padding(.horizontal, BoardTheme.rowPaddingH)
+        .animation(.easeOut(duration: 0.15), value: isThinking)
+    }
+
+    /// Subprocess and network work, so off the main thread. The board is
+    /// written through BoardFile, so the reload arrives via the file watcher.
+    private func askAssistant() {
+        isThinking = true
+        Task.detached(priority: .utility) {
+            // Built inside the task rather than held as a property: the view is
+            // main-actor isolated, and this runs off it.
+            _ = NudgeService().refreshNow()
+            await MainActor.run { isThinking = false }
+        }
     }
 
     private var notes: some View {

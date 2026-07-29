@@ -66,6 +66,49 @@ enum HookCommands {
         return 0
     }
 
+    /// Prints what to add to make agents name their own tasks.
+    ///
+    /// Deliberately does not edit Claude Code's settings.json. That file is
+    /// hand-maintained, often already full of hooks, and silently rewriting
+    /// someone's agent configuration is not a thing a board widget should do.
+    static func installAgentHooks(_ arguments: Arguments) -> Int32 {
+        let binary = binaryPath
+        let rulePath = Bundle.main.bundleURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("agents/devin-rule.md").path
+
+        print("""
+            Claude Code
+            -----------
+            Add this to the PostToolUse array in ~/.claude/settings.json:
+
+              {
+                "matcher": "Bash",
+                "hooks": [
+                  { "type": "command", "command": "\(binary) agent-hook claude-post-bash" }
+                ]
+              }
+
+            It fires after every Bash call, checks whether the command created a
+            branch, and only then asks the model to name the task.
+
+            Devin
+            -----
+            Devin has no hooks, only rules. Copy the rule into your Devin rules
+            directory:
+
+              devin rules            # shows where rules live
+              cp \(rulePath) <that directory>/
+
+            Backstop
+            --------
+            Anything still unnamed after ten minutes is named by the app, or by:
+
+              cadence task autoname
+            """)
+        return 0
+    }
+
     static func uninstall(_ arguments: Arguments) -> Int32 {
         let git = GitCLI()
         let home = URL(fileURLWithPath: NSHomeDirectory())

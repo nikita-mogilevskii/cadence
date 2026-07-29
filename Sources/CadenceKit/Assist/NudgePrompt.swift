@@ -107,16 +107,26 @@ public enum NudgePrompt {
 
     // MARK: - Helpers
 
+    /// Splits on sentence-ending punctuation, but only when it is actually
+    /// ending a sentence.
+    ///
+    /// A full stop counts only if what follows is whitespace or the end of the
+    /// text. Without that check `BoardWidgetView.swift` splits into two
+    /// "sentences" and comes back out as `BoardWidgetView. swift` - filenames,
+    /// version numbers and abbreviations all break the naive rule, and a model
+    /// talking about code produces them constantly.
     private static func firstSentences(of text: String, limit: Int) -> String {
         var sentences: [String] = []
         var current = ""
-        for character in text {
+        let characters = Array(text)
+        for (index, character) in characters.enumerated() {
             current.append(character)
-            if character == "." || character == "!" || character == "?" {
-                sentences.append(current.trimmingCharacters(in: .whitespaces))
-                current = ""
-                if sentences.count == limit { break }
-            }
+            guard character == "." || character == "!" || character == "?" else { continue }
+            let next = index + 1 < characters.count ? characters[index + 1] : " "
+            guard next.isWhitespace else { continue }
+            sentences.append(current.trimmingCharacters(in: .whitespaces))
+            current = ""
+            if sentences.count == limit { break }
         }
         if sentences.isEmpty {
             return current.trimmingCharacters(in: .whitespaces)
@@ -124,10 +134,15 @@ public enum NudgePrompt {
         return sentences.joined(separator: " ")
     }
 
+    /// Trims on a word boundary and marks the cut.
+    ///
+    /// Without the ellipsis an over-long single sentence just stops, which
+    /// reads as a bug rather than as trimming.
     private static func truncate(_ text: String, to limit: Int) -> String {
         guard text.count > limit else { return text }
-        let cut = text.prefix(limit)
-        guard let lastSpace = cut.lastIndex(of: " ") else { return String(cut) }
-        return String(cut[cut.startIndex..<lastSpace])
+        let cut = text.prefix(limit - 1)
+        let body = cut.lastIndex(of: " ").map { String(cut[cut.startIndex..<$0]) }
+            ?? String(cut)
+        return body.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-")) + "\u{2026}"
     }
 }

@@ -153,8 +153,24 @@ reconciles against what git actually has.
 board still tracks branches, and nothing archives on its own: absent data never
 removes work. One unreachable repository never affects the others.
 
-The assistant nudge is not generated yet; it shows whatever `cadence nudge set`
-last wrote.
+The widget also carries a two-sentence read on your work, generated once a day
+and on demand from the refresh control. It runs `claude -p`, falling back to
+`devin -p` when Claude's limit lands — which is how the day usually goes.
+Neither installed means the previous read stays put; a stale read beats a blank
+panel.
+
+```bash
+cadence nudge refresh        # ask now
+cadence install-agent-hooks  # how to make agents name their own tasks
+cadence task autoname        # name anything they missed
+```
+
+Task names come from three layers, because Claude Code has hooks and Devin has
+only rules. A Claude Code `PostToolUse` hook catches branch creation and asks
+the model to name the work; a Devin rule does the same by instruction; and
+anything still unnamed after ten minutes is named by the app from the branch
+and its recent commit subjects. `install-agent-hooks` prints what to add — it
+does not edit your `settings.json`.
 
 ## License
 

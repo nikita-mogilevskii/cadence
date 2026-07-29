@@ -7,6 +7,7 @@ struct CadenceApp: App {
     @StateObject private var board = BoardStore()
     @StateObject private var widget = DesktopWidgetController()
     private let watcher = PRWatcher()
+    private let nudges = NudgeService()
 
     var body: some Scene {
         MenuBarExtra {
@@ -21,6 +22,7 @@ struct CadenceApp: App {
                 .task {
                     widget.attach(board: board)
                     watcher.start()
+                    nudges.start()
                 }
         } label: {
             Text(store.menuBarTitle)
