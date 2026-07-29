@@ -19,31 +19,10 @@ public struct GitHubCLI: PullRequestProbing {
     }
 
     /// A GUI app launched from Finder does not inherit the login shell's PATH,
-    /// so gh has to be found explicitly. The common install locations are tried
-    /// before falling back to asking a login shell.
+    /// so gh has to be found explicitly. Shared with the assistant providers,
+    /// which have exactly the same problem.
     public static func resolveExecutable() -> String? {
-        let candidates = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh",
-                          NSHomeDirectory() + "/.local/bin/gh"]
-        for candidate in candidates where FileManager.default.isExecutableFile(atPath: candidate) {
-            return candidate
-        }
-        return loginShellLookup("gh")
-    }
-
-    static func loginShellLookup(_ tool: String) -> String? {
-        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = ["-lc", "command -v \(tool)"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        let path = String(decoding: data, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return path.hasPrefix("/") ? path : nil
+        ToolLocator.resolve("gh")
     }
 
     public func pullRequests(head branch: String, in directory: URL) throws -> [PullRequestRecord] {
