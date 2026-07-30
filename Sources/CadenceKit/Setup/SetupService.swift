@@ -128,11 +128,43 @@ public final class SetupService {
         ToolLocator.resolve("gh") != nil
     }
 
+    /// Whether our dispatchers actually run on checkout.
+    ///
+    /// Owning core.hooksPath is one way to be installed, not the only one.
+    /// Other tools install global hooks the same way, and the well-behaved ones
+    /// record the path they displaced and chain to it - so ours still fire.
+    /// Reporting "not installed" there would send someone to install hooks they
+    /// already have, and that install would either refuse (a foreign path) or,
+    /// with --force, break the tool that was there first.
     public func hooksInstalled() -> Bool {
-        guard currentHooksPath() == Self.hooksDirectory.path else { return false }
-        return HookScripts.names.allSatisfy {
+        guard scriptsPresent() else { return false }
+        let current = currentHooksPath() ?? ""
+        if current == Self.hooksDirectory.path { return true }
+        guard !current.isEmpty else { return false }
+        return hooksPath(current, chainsTo: Self.hooksDirectory.path)
+    }
+
+    private func scriptsPresent() -> Bool {
+        HookScripts.names.allSatisfy {
             FileManager.default.isExecutableFile(
                 atPath: Self.hooksDirectory.appendingPathComponent($0).path)
+        }
+    }
+
+    /// Whether the directory now owning core.hooksPath hands off to ours.
+    ///
+    /// Any file in it naming our directory counts: the chaining tools either
+    /// record the displaced path in a sidecar file or name it in the script.
+    /// This is a heuristic, and deliberately a generous one - a false positive
+    /// leaves a working setup alone, a false negative nags about a step that is
+    /// already done.
+    func hooksPath(_ directory: String, chainsTo ours: String) -> Bool {
+        guard let entries = try? FileManager.default
+            .contentsOfDirectory(atPath: directory) else { return false }
+        return entries.contains { entry in
+            let path = (directory as NSString).appendingPathComponent(entry)
+            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return false }
+            return text.contains(ours)
         }
     }
 
