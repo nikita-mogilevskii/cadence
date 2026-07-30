@@ -1,5 +1,14 @@
 # Cadence Board — Phase 4 Implementation Plan
 
+> **Status: shipped.** The checkboxes below are the plan as written. Running it
+> against a real model exposed two things no test data had: the sentence
+> splitter treated any full stop as a boundary, so `BoardWidgetView.swift` came
+> back as "BoardWidgetView. swift" — a model talking about code emits filenames
+> and version numbers constantly — and an over-long single sentence was cut
+> with no marker, reading as broken rather than trimmed. Both are fixed and
+> pinned by tests. The setup surface described here also grew into a full panel
+> afterwards; see `SetupStatus` and `SetupService`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Close the loop — the assistant writes its two sentences, and agents name their own tasks.

@@ -1,7 +1,7 @@
 # Cadence — Design Spec
 
 **Date:** 2026-07-06
-**Status:** Approved pending user review
+**Status:** Implemented and shipped
 
 ## What
 

@@ -1,5 +1,15 @@
 # Cadence Board — Phase 1 Implementation Plan
 
+> **Status: shipped.** The checkboxes below are the plan as written, not
+> outstanding work. Executing it changed five things: the `CadenceCLI` target
+> declaration moved to task 8 (SwiftPM rejects a target with no source
+> directory), `ticketKey` is a hand-scan because bare-slash regex literals are
+> off in Swift 5 language mode, `BoardWatcher` fires on its own queue rather
+> than hopping to main, the JSON coders are static, and — the important one —
+> the task 10 hook dispatcher resolved its chain target with
+> `git rev-parse --git-path`, which honours `core.hooksPath` and turned the
+> chaining `exec` into a fork bomb on every checkout. See `HookScripts`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the headless half of the Cadence Board — a lock-guarded JSON board file, the pure engine that decides what belongs on it, and a `cadence` CLI plus git hook installer so that every branch checkout registers a task automatically.

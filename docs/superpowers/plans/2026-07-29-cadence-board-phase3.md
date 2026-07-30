@@ -1,5 +1,16 @@
 # Cadence Board — Phase 3 Implementation Plan
 
+> **Status: shipped.** The checkboxes below are the plan as written. Three
+> corrections landed while executing it. `RepoSnapshot` gained
+> `polledBranches`, because a snapshot could not otherwise tell "polled, and
+> there is no pull request" from "the poll failed" — one failed `gh` call would
+> have wiped the draft badge off live work. `BoardEngine.reconcile`'s abandoned
+> rule now requires `prState == .none`: commits that have landed on the base
+> read as zero ahead, so a branch with an open review was being archived out
+> from under its author. And `BoardSync.apply` gates PR folding on the revival
+> window itself rather than trusting the caller, so a stale snapshot cannot
+> resurrect finished work and defeat pruning.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make the board self-clearing — poll pull request state, reconcile against what git actually has, and let finished work leave on its own.

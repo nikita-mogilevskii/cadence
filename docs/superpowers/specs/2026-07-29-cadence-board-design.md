@@ -1,7 +1,7 @@
 # Cadence Board — Design Spec
 
 **Date:** 2026-07-29
-**Status:** Approved pending user review
+**Status:** Implemented and shipped
 **Extends:** [2026-07-06 Cadence design](2026-07-06-cadence-design.md)
 
 ## What

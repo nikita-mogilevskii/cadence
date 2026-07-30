@@ -1,5 +1,16 @@
 # Cadence Board — Phase 2 Implementation Plan
 
+> **Status: shipped, then substantially reworked.** The checkboxes below are the
+> plan as written. Two things in it were wrong. `GlassEffectContainer` paints
+> nothing itself, so putting `glassEffect` on the header alone left the panel
+> unreadable over a dark wallpaper — the glass now backs the whole panel. And
+> `NSHostingController.sizingOptions = [.preferredContentSize]` crashed the app
+> every time the widget's height changed: resizing the panel re-triggered the
+> layout that produced the size, and with wrapping text it never converged. The
+> panel is now sized explicitly from a measurement taken inside a `ScrollView`,
+> behind an epsilon and an async hop. The visual design was also reworked
+> afterwards around the state rail; see `BoardTheme` and `TaskAccent`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Put the Phase 1 board on screen — a desktop widget styled like the rest of Cadence, plus a resizable management window, both driven by the existing `BoardStore`.
